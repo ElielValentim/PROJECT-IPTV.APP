@@ -1,0 +1,31 @@
+# Segredos e variáveis de ambiente
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+secrets*.json
+service-account*.json
+
+# Documentação interna e prompts para IA (fica só no meu computador)
+docs/
+
+# Dependências e builds
+node_modules/
+dist/
+build/
+.next/
+.vercel/
+
+# Sistema e logs
+.DS_Store
+Thumbs.db
+*.log
+
+# Playlists de IPTV costumam trazer usuário e senha na URL.
+# Se for guardar playlists reais aqui, tire o # das duas linhas abaixo:
+# *.m3u
+# *.m3u8
