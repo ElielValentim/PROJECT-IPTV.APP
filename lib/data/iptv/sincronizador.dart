@@ -189,15 +189,34 @@ class Sincronizador {
     }
     final dir = await getTemporaryDirectory();
     final destino = p.join(dir.path, nome.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_'));
-    try {
-      await _dio.download(
-        u,
-        destino,
-        onReceiveProgress: (rec, total) {
-          progresso?.call(total > 0 ? rec / total : null);
-        },
-      );
-    } on DioException catch (e) {
+    // Até 2 tentativas: servidores atrás do Cloudflare às vezes fecham a
+    // conexão no meio de listas grandes.
+    for (var tentativa = 1; ; tentativa++) {
+      try {
+        await _dio.download(
+          u,
+          destino,
+          onReceiveProgress: (rec, total) {
+            progresso?.call(total > 0 ? rec / total : null);
+          },
+        );
+        break;
+      } on DioException catch (e) {
+        final queda = e.type == DioExceptionType.unknown ||
+            e.type == DioExceptionType.connectionError ||
+            e.type == DioExceptionType.receiveTimeout;
+        if (queda && tentativa < 2) {
+          await Future<void>.delayed(const Duration(seconds: 2));
+          continue;
+        }
+        _erroDownload(e);
+      }
+    }
+    return destino;
+  }
+
+  Never _erroDownload(DioException e) {
+    {
       final code = e.response?.statusCode;
       if (code == 401 || code == 403) {
         throw const AppException('O servidor recusou o acesso à lista (usuário/senha errados ou conta vencida).');
@@ -205,7 +224,6 @@ class Sincronizador {
       if (code == 404) throw const AppException('Lista não encontrada nesse endereço.');
       throw AppException(mensagemAmigavel(e));
     }
-    return destino;
   }
 
   Future<void> _validarM3u(String caminho) async {
@@ -218,6 +236,8 @@ class Sincronizador {
         .fold<List<int>>([], (a, b) => a..addAll(b));
     final texto = String.fromCharCodes(inicio);
     if (!M3uParser.pareceM3u(texto)) {
+      final erroPainel = erroDoPainel(texto);
+      if (erroPainel != null) throw erroPainel;
       final t = texto.trimLeft().toLowerCase();
       if (t.startsWith('<')) {
         throw const AppException('O endereço respondeu uma página, não uma lista M3U. Confira a URL.');

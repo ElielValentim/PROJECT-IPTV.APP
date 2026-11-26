@@ -71,6 +71,25 @@ void main() {
       expect(x.urlEpisodio('3', null), endsWith('/series/jo%C3%A3o/a%2Fb/3.mp4'));
     });
 
+    test('página de erro do XUI.one (debug mode) vira mensagem clara', () {
+      const pagina = '<html><head><title>XUI.one - Debug Mode</title></head><body>'
+          '<div id="notfound"><h1>XUI.ONE</h1><h2>INVALID_CREDENTIALS</h2>'
+          '<p>Username or password is invalid.</p></div></body></html>';
+      final e = erroDoPainel(pagina)!;
+      expect(e.mensagem, contains('recusou o usuário ou a senha'));
+      expect(e.mensagem, contains('INVALID_CREDENTIALS'));
+      expect(erroDoPainel(pagina.replaceAll('INVALID_CREDENTIALS', 'BLOCKED_USER_AGENT'))!.mensagem,
+          contains('user-agent'));
+      expect(erroDoPainel(pagina.replaceAll('INVALID_CREDENTIALS', 'EXPIRED'))!.mensagem, contains('vencida'));
+      expect(erroDoPainel('<html><body>Bem-vindo</body></html>')!.mensagem, contains('página'));
+    });
+
+    test('JSON válido do Xtream não é tratado como erro', () {
+      expect(erroDoPainel('{"user_info":{"auth":1,"status":"Active"}}'), isNull);
+      expect(erroDoPainel('[{"stream_id":1}]'), isNull);
+      expect(erroDoPainel('#EXTM3U'), isNull);
+    });
+
     test('texto do EPG curto em base64', () {
       expect(decodificarTalvezBase64(base64.encode(utf8.encode('Jornal da Noite'))), 'Jornal da Noite');
       expect(decodificarTalvezBase64('Texto normal'), 'Texto normal');

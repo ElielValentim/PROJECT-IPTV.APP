@@ -81,6 +81,61 @@ String decodificarTalvezBase64(String? s) {
   return limpo;
 }
 
+/// Reconhece páginas/JSON de erro de painéis IPTV (XUI.one em "debug mode",
+/// Xtream UI...) e devolve uma mensagem clara, ou `null` se não for erro.
+AppException? erroDoPainel(String texto) {
+  final t = texto.trimLeft();
+  if (t.isEmpty) return null;
+  String? codigo;
+  String? detalhe;
+  if (t.startsWith('<') || t.toLowerCase().contains('<html')) {
+    codigo = RegExp(r'<h2[^>]*>\s*([A-Z0-9_]{3,})\s*</h2>').firstMatch(t)?.group(1);
+    detalhe = RegExp(r'<p[^>]*>([^<]{3,200})</p>').firstMatch(t)?.group(1)?.trim();
+    codigo ??= RegExp(r'(INVALID_CREDENTIALS|BLOCKED_USER_AGENT|EXPIRED|BANNED|DISABLED|'
+            r'IP_BLOCKED|BLOCKED_IP|ASN_BLOCKED|COUNTRY_BLOCKED|NOT_IN_ALLOWED_IPS|'
+            r'LINE_[A-Z_]+|USER_[A-Z_]+)')
+        .firstMatch(t)
+        ?.group(1);
+    if (codigo == null) {
+      return const AppException(
+        'O servidor respondeu uma página em vez de dados. Confira o endereço do servidor.',
+      );
+    }
+  } else if (t.startsWith('{')) {
+    final m = RegExp(r'"(?:error|message|status)"\s*:\s*"([A-Z0-9_]{3,})"').firstMatch(t);
+    if (m == null || t.contains('"user_info"')) return null;
+    codigo = m.group(1);
+  } else {
+    return null;
+  }
+  return mensagemDoCodigoPainel(codigo!, detalhe);
+}
+
+/// Traduz os códigos de erro mais comuns dos painéis.
+AppException mensagemDoCodigoPainel(String codigo, [String? detalhe]) {
+  final c = codigo.toUpperCase();
+  String msg;
+  if (c.contains('INVALID_CREDENTIALS') || c.contains('INVALID_LOGIN') || c == 'AUTH_FAILED') {
+    msg = 'O provedor recusou o usuário ou a senha. Confira os dados (sem espaços) '
+        'e se o servidor é o mesmo informado pelo provedor.';
+  } else if (c.contains('EXPIRED')) {
+    msg = 'A conta do provedor está vencida. Fale com o seu provedor.';
+  } else if (c.contains('BANNED') || c.contains('DISABLED') || c.contains('LINE_DISABLED')) {
+    msg = 'A conta do provedor está bloqueada ou desativada. Fale com o seu provedor.';
+  } else if (c.contains('USER_AGENT')) {
+    msg = 'O provedor bloqueou o aplicativo (user-agent). Em Configurações → Player, '
+        'informe o user-agent indicado pelo provedor e tente de novo.';
+  } else if (c.contains('IP') || c.contains('ASN') || c.contains('COUNTRY') || c.contains('ISP')) {
+    msg = 'O provedor bloqueou a sua conexão (IP, operadora ou país). Fale com o seu provedor.';
+  } else if (c.contains('MAX_CONNECTION') || c.contains('CONNECTIONS')) {
+    msg = 'A conta do provedor atingiu o limite de conexões. Feche outros aparelhos e tente de novo.';
+  } else {
+    msg = 'O provedor recusou o acesso';
+  }
+  final extra = detalhe == null ? '' : ' — $detalhe';
+  return AppException('$msg (código do servidor: $codigo$extra)');
+}
+
 class XtreamCredenciais {
   XtreamCredenciais({
     required String servidor,
@@ -171,7 +226,10 @@ class XtreamClient {
   Future<ContaXtream> autenticar() async {
     Object? dados;
     try {
-      dados = await _get(const {});
+      final texto = await _getTexto(const {});
+      final erroPainel = erroDoPainel(texto);
+      if (erroPainel != null) throw erroPainel;
+      dados = decodificarJsonTolerante(texto);
     } on DioException catch (e) {
       if (e.response?.statusCode == 401 || e.response?.statusCode == 403) {
         throw const AppException('Usuário ou senha do provedor incorretos.');

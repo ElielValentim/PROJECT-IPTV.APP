@@ -45,7 +45,12 @@ String mensagemAmigavel(Object erro) {
         if (erro.error is SocketException) {
           return 'Sem conexão com o servidor. Confira a sua internet.';
         }
-        return 'Falha de comunicação com o servidor.';
+        final d = detalheTecnico(erro.error ?? erro.message);
+        if (d.toLowerCase().contains('connection closed')) {
+          return 'O servidor fechou a conexão no meio da resposta (comum quando a lista é muito '
+              'grande ou o provedor limita o acesso). Tente de novo em instantes. ($d)';
+        }
+        return d.isEmpty ? 'Falha de comunicação com o servidor.' : 'Falha de comunicação com o servidor ($d).';
     }
   }
   if (erro is SocketException) {
@@ -61,4 +66,15 @@ String mensagemAmigavel(Object erro) {
     return 'Não foi possível ler o arquivo.';
   }
   return 'Algo deu errado. Tente novamente.';
+}
+
+/// Detalhe técnico curto, sem URLs (que podem conter usuário e senha).
+String detalheTecnico(Object? e) {
+  if (e == null) return '';
+  var s = e.toString();
+  s = s.replaceAll(RegExp(r'(uri|url)\s*=\s*\S+', caseSensitive: false), '');
+  s = s.replaceAll(RegExp(r'[a-z]+://\S+', caseSensitive: false), '[endereço]');
+  s = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (s.endsWith(',')) s = s.substring(0, s.length - 1);
+  return s.length > 140 ? '${s.substring(0, 140)}…' : s;
 }
