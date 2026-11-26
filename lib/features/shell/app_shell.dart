@@ -9,6 +9,8 @@ import '../../core/theme/app_theme.dart';
 import '../../core/tv/focus_card.dart';
 import '../../core/widgets/comuns.dart';
 import '../../router/rotas.dart';
+import '../avisos/avisos.dart';
+import '../listas/listas_controller.dart';
 
 class _ItemMenu {
   const _ItemMenu(this.rota, this.rotulo, this.icone);
@@ -83,13 +85,15 @@ class AppShell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isTv = ref.watch(isTvProvider);
+    // Atualiza a lista em segundo plano quando tem mais de 24 h (e o guia, 12 h).
+    ref.watch(sincronizacaoAutomaticaProvider);
 
     final corpo = PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _voltar(context);
       },
-      child: child,
+      child: CamadaAvisos(child: child),
     );
 
     if (isTv) {
