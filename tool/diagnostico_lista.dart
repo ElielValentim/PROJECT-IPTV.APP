@@ -16,6 +16,7 @@ import 'package:vnexus_tv/data/iptv/net/http_lista.dart';
 import 'package:vnexus_tv/data/iptv/net/m3u_net.dart';
 import 'package:vnexus_tv/data/iptv/net/xtream_net.dart';
 import 'package:vnexus_tv/data/iptv/xtream_client.dart';
+import 'package:vnexus_tv/features/player/logica_vod.dart';
 
 const _versaoApp = '1.0.0';
 
@@ -94,6 +95,7 @@ Future<void> main(List<String> args) async {
       }
     }
     await _testarReproducao(http, r.sessao);
+    await _testarTemporadas(http, r.sessao);
   } catch (e) {
     linha();
     linha('**Login falhou:** ${e.toString()}');
@@ -413,5 +415,48 @@ Future<void> _sondar(ClienteHttpLista http, String rotulo, String url, String ua
   } on FalhaRede catch (e) {
     linha('- ❌ $rotulo — ${e.tipo.name}: ${e.detalhe}');
     linha('  - URL: `$url`');
+  }
+}
+
+
+/// Série com 2+ temporadas: o próximo do último episódio da T1 deve ser o 1º
+/// da T2 (regra do player) e as duas URLs devem responder vídeo.
+Future<void> _testarTemporadas(ClienteHttpLista http, SessaoXtream s) async {
+  linha();
+  linha('### Virada de temporada (próximo episódio automático)');
+  linha();
+  final x = XtreamClient(
+    XtreamCredenciais(servidor: s.base, usuario: s.usuario, senha: s.senha),
+    versaoApp: _versaoApp,
+    uaDetectado: s.userAgent,
+    baseDetectada: s.base,
+    http: http,
+  );
+  try {
+    final series = await x.series();
+    for (final se in series.take(60)) {
+      final det = await x.infoSerie(se.id);
+      final temps = {for (final e in det.episodios) e.temporada}.toList()..sort();
+      if (temps.length < 2) continue;
+      final eps = [...det.episodios]..sort((a, b) =>
+          a.temporada != b.temporada ? a.temporada - b.temporada : a.numero - b.numero);
+      final t1 = eps.where((e) => e.temporada == temps[0]).toList();
+      final ultimoT1 = t1.last;
+      final idx = eps.indexOf(ultimoT1);
+      final prox = indiceProximoEpisodio([for (final e in eps) (temporada: e.temporada, numero: e.numero)], idx);
+      final esperado = eps.firstWhere((e) => e.temporada == temps[1]);
+      final ok = prox != null && eps[prox].id == esperado.id;
+      linha('- Série "${se.nome}" (${temps.length} temporadas, ${eps.length} episódios)');
+      linha('  - Próximo de T${ultimoT1.temporada}:E${ultimoT1.numero} → '
+          '${prox == null ? 'nenhum' : 'T${eps[prox].temporada}:E${eps[prox].numero}'} ${ok ? '✅' : '❌'}');
+      await _sondar(http, 'Último da T${ultimoT1.temporada} (E${ultimoT1.numero})',
+          x.urlEpisodio(ultimoT1.id, ultimoT1.extensao), s.userAgent);
+      await _sondar(http, '1º da T${esperado.temporada} (E${esperado.numero})',
+          x.urlEpisodio(esperado.id, esperado.extensao), s.userAgent);
+      return;
+    }
+    linha('- Nenhuma série com 2+ temporadas nas 60 primeiras.');
+  } catch (e) {
+    linha('- ❌ $e');
   }
 }

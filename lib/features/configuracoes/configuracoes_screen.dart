@@ -15,6 +15,7 @@ import '../../core/widgets/suporte_whatsapp.dart';
 import '../../data/iptv/modelos.dart';
 import '../../data/local/catalogo_repository.dart';
 import '../../data/local/listas_store.dart';
+import '../../data/local/preferencias_vod.dart';
 import '../../data/local/preferences.dart';
 import '../../data/supabase/acesso_controller.dart';
 import '../../data/supabase/auth_repository.dart';
@@ -584,6 +585,7 @@ class _PlayerState extends ConsumerState<_Player> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const _FilmesESeries(),
         _titulo('BUFFER'),
         _cartao([
           _chips(ModoBuffer.values, s.buffer, (b) => b.rotulo, (b) => _salvar(s.copyWith(buffer: b))),
@@ -637,6 +639,70 @@ class _PlayerState extends ConsumerState<_Player> {
             title: const Text('Prévia com som'),
             value: s.previaComSom,
             onChanged: (v) => _salvar(s.copyWith(previaComSom: v)),
+          ),
+        ]),
+      ],
+    );
+  }
+}
+
+/// Configurações → Player → "Filmes e séries" (salvas por lista).
+class _FilmesESeries extends ConsumerWidget {
+  const _FilmesESeries();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final lista = ref.watch(listaAtivaProvider);
+    if (lista == null) return const SizedBox.shrink();
+    final pv = ref.watch(preferenciasVodProvider(lista.id));
+    final ctrl = ref.read(preferenciasVodProvider(lista.id).notifier);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _titulo('FILMES E SÉRIES'),
+        _cartao([
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Reproduzir o próximo episódio automaticamente'),
+            value: pv.autoProximo,
+            onChanged: (v) => ctrl.atualizar(pv.copyWith(autoProximo: v)),
+          ),
+          const SizedBox(height: 6),
+          Text('Contagem do próximo episódio', style: AppText.sora(13, cor: AppColors.mu)),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, children: [
+            for (final c in const [5, 10, 15])
+              ChoiceChip(
+                label: Text('$c s'),
+                selected: pv.contagem == c,
+                onSelected: pv.autoProximo ? (_) => ctrl.atualizar(pv.copyWith(contagem: c)) : null,
+              ),
+          ]),
+          const SizedBox(height: 6),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Pular aberturas automaticamente'),
+            subtitle: const Text('Só nas séries em que o app já aprendeu onde fica a abertura.'),
+            value: pv.pularAberturaAuto,
+            onChanged: (v) => ctrl.atualizar(pv.copyWith(pularAberturaAuto: v)),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Perguntar "Ainda está assistindo?"'),
+            subtitle: const Text('Depois de 3 episódios seguidos sem usar o controle.'),
+            value: pv.perguntarAssistindo,
+            onChanged: (v) => ctrl.atualizar(pv.copyWith(perguntarAssistindo: v)),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () async {
+              final n = await ref.read(catalogoRepositoryProvider).apagarMarcacoes(lista.id);
+              if (context.mounted) {
+                mostrarMensagem(context, n == 0 ? 'Nenhuma abertura aprendida ainda.' : 'Aberturas aprendidas apagadas.');
+              }
+            },
+            icon: const Icon(Icons.delete_sweep_outlined),
+            label: const Text('Apagar aberturas aprendidas'),
           ),
         ]),
       ],
