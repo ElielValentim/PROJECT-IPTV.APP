@@ -29,3 +29,28 @@ Thumbs.db
 # Se for guardar playlists reais aqui, tire o # das duas linhas abaixo:
 # *.m3u
 # *.m3u8
+
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+*.iml
+.idea/
+.vscode/
+coverage/
+
+# Supabase (chaves locais)
+env.json
+supabase/.temp/
+supabase/.branches/
+
+# Android
+android/key.properties
+*.jks
+*.keystore
+android/.gradle/
+android/local.properties
+android/app/.cxx/

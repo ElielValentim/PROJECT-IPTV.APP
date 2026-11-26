@@ -1,0 +1,30 @@
+#EXTM3U x-tvg-url="https://exemplo.invalid/epg-demo.xml"
+#EXTINF:-1 tvg-id="nexus.news" tvg-name="Nexus Notícias" tvg-logo="" tvg-chno="1" group-title="Notícias",Nexus Notícias
+https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8
+#EXTINF:-1 tvg-id="aurora.esportes" tvg-name="Aurora Esportes" tvg-chno="2" group-title="Esportes",Aurora Esportes HD
+https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8
+#EXTINF:-1 tvg-id="orbita.kids" tvg-chno="3" group-title="Infantil",Órbita Kids
+#EXTVLCOPT:http-user-agent=VNEXUS-Demo
+https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8
+#EXTINF:-1 tvg-id="prisma.musica" tvg-chno="4" group-title="Música",Prisma Música, Clipes & Shows
+https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8
+#EXTINF:-1 tvg-id="vetor.docs" tvg-chno="5" group-title="Documentários",Vetor Docs
+https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8
+#EXTINF:-1 tvg-logo="" group-title="Filmes | Aventura",O Coelho do Vale Encantado (2008)
+https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4
+#EXTINF:-1 group-title="Filmes | Aventura",Elefantes de Neon (2006)
+https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4
+#EXTINF:-1 group-title="Filmes | Ficção",Lágrimas de Aço (2012)
+https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4
+#EXTINF:-1 group-title="Filmes | Animação",Chama Sintética (2010)
+https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4
+#EXTINF:-1 group-title="Séries | Ficção",Expresso Órbita S01E01
+https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4
+#EXTINF:-1 group-title="Séries | Ficção",Expresso Órbita S01E02
+https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4
+#EXTINF:-1 group-title="Séries | Ficção",Expresso Órbita S02E01
+https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4
+#EXTINF:-1 group-title="Séries | Comédia",Vizinhos do Cosmos T01E01
+https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4
+#EXTINF:-1 group-title="Séries | Comédia",Vizinhos do Cosmos 1x02
+https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerMeltdowns.mp4

@@ -1,0 +1,83 @@
+name: vnexus_tv
+description: "VNEXUS TV — reprodutor de listas IPTV para Android, Android TV, TV Box e Fire Stick."
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.11.1
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+
+  # Player
+  media_kit: ^1.2.6
+  media_kit_video: ^2.0.1
+  media_kit_libs_video: ^1.0.7
+
+  # Backend, estado e navegação
+  supabase_flutter: ^2.18.3
+  flutter_riverpod: ^2.6.1
+  go_router: ^17.5.0
+
+  # Armazenamento local
+  drift: ">=2.30.0 <2.35.0"
+  drift_flutter: ^0.3.1
+  shared_preferences: ^2.5.6
+  flutter_secure_storage: ^11.2.0
+  path_provider: ^2.1.6
+  path: ^1.9.1
+
+  # Rede, mídia e utilitários
+  dio: ^5.11.1
+  cached_network_image: ^3.4.1
+  xml: ^7.0.1
+  archive: ^4.7.1
+  qr_flutter: ^4.1.0
+  url_launcher: ^6.3.3
+  device_info_plus: ^13.3.0
+  package_info_plus: ^10.2.2
+  file_picker: ^13.4.1
+  wakelock_plus: ^1.7.0
+  intl: ^0.20.2
+  uuid: ^4.6.0
+  screen_brightness: ^2.1.11
+  volume_controller: ^3.5.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  drift_dev: ">=2.30.0 <2.35.0"
+  build_runner: ^2.15.1
+  flutter_launcher_icons: ^0.14.4
+
+flutter:
+  uses-material-design: true
+  generate: true
+
+  assets:
+    - assets/images/logo_vnexus_tv.png
+    - assets/demo/
+
+  fonts:
+    - family: Sora
+      fonts:
+        - asset: assets/fonts/Sora.ttf
+    - family: Unbounded
+      fonts:
+        - asset: assets/fonts/Unbounded.ttf
+
+# Ícone do app: logo oficial inteiro sobre fundo #05040A (sem cortar).
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/icon/icone_app.png"
+  remove_alpha_ios: true
+  background_color_ios: "#05040A"
+  adaptive_icon_background: "#05040A"
+  adaptive_icon_foreground: "assets/icon/icone_adaptativo.png"
+  min_sdk_android: 21
