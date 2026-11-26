@@ -121,6 +121,14 @@ class AuthRepository {
     if (m.contains('password') && (m.contains('6') || m.contains('short') || m.contains('weak'))) {
       return 'A senha precisa ter pelo menos 6 caracteres.';
     }
+    if (m.contains('signups are disabled') || m.contains('signup is disabled') ||
+        m.contains('logins are disabled') || m.contains('provider is disabled') ||
+        m.contains('provider_disabled')) {
+      return 'O cadastro e o login estão desativados no servidor. Fale com o suporte.';
+    }
+    if (m.contains('email address') && m.contains('invalid')) {
+      return 'Nome de usuário não aceito pelo servidor. Tente outro.';
+    }
     if (m.contains('email not confirmed')) {
       return 'Conta aguardando confirmação no servidor. Fale com o suporte.';
     }
