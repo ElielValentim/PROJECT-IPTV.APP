@@ -50,14 +50,16 @@ class RegrasAcesso {
           diasParaVencer: dias,
         );
 
-    if (cfg.manutencao && !info.isAdmin) return estado(DecisaoAcesso.manutencao);
-    if (compararVersoes(versaoApp, cfg.versaoMinima) < 0) {
-      return estado(DecisaoAcesso.atualizacao);
-    }
     if (!info.autenticado || !info.perfilEncontrado) {
       return estado(DecisaoAcesso.semSessao);
     }
+    // Admin sempre entra: não depende de status, mensalidade, telas, aparelho,
+    // manutenção nem versão mínima. No app ele usa as telas normais de usuário.
     if (info.isAdmin) return estado(DecisaoAcesso.liberado);
+    if (cfg.manutencao) return estado(DecisaoAcesso.manutencao);
+    if (compararVersoes(versaoApp, cfg.versaoMinima) < 0) {
+      return estado(DecisaoAcesso.atualizacao);
+    }
 
     switch (info.statusPerfil) {
       case 'pendente':

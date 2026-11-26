@@ -30,7 +30,7 @@ drift (SQLite) · dio · flutter_secure_storage.
    [`supabase/schema.sql`](supabase/schema.sql) e clique em **Run**.
    (Pode rodar de novo sem problema; o arquivo é idempotente.)
    - Alternativa com a CLI: `supabase login`, `supabase link --project-ref <ref>`
-     e `supabase db push` (o schema também está em `supabase/migrations/`).
+     e `supabase db push` (as migrações ficam em `supabase/migrations/`).
 4. **Desative a confirmação de e-mail:** **Authentication → Sign In / Providers →
    Email** → desligue **Confirm email** → **Save**.
    O app usa um e-mail interno (`<usuario>@usuarios.vnexustv.app`); a pessoa só
@@ -42,31 +42,19 @@ drift (SQLite) · dio · flutter_secure_storage.
    update public.perfis set papel = 'admin', status = 'ativo' where usuario = 'seu_usuario';
    ```
 
-### Operações do administrador (até o painel web ficar pronto)
+### Administrador e painel web
+
+O painel administrativo (Next.js) é um projeto separado que usa este mesmo Supabase; o
+admin entra nele com o mesmo usuário e senha do app. O banco já traz RPCs exclusivas de
+admin (`admin_aprovar_usuario`, `admin_bloquear_usuario`, `admin_registrar_pagamento`,
+`admin_definir_mensalidade`, `admin_definir_lista`, `admin_remover_lista`,
+`admin_desconectar_aparelho`, `admin_reativar_aparelho`) e a view `painel_usuarios`.
+Quem tem `papel = 'admin'` sempre entra no app e usa as telas normais de usuário.
+
+Exemplo no SQL Editor (como dono do projeto):
 
 ```sql
--- Aprovar um usuário
-update public.perfis set status = 'ativo' where usuario = 'fulano';
-
--- Definir plano e vencimento
-insert into public.mensalidades (usuario_id, plano_id, vencimento, tolerancia_dias)
-select p.id, (select id from public.planos where nome = 'Mensal' limit 1), current_date + 30, 3
-from public.perfis p where p.usuario = 'fulano'
-on conflict (usuario_id) do update set vencimento = excluded.vencimento;
-
--- Registrar pagamento (renova a mensalidade automaticamente)
-insert into public.pagamentos (usuario_id, valor, forma)
-select id, 30, 'pix' from public.perfis where usuario = 'fulano';
-
--- Enviar uma lista Xtream para o usuário
-insert into public.listas (usuario_id, nome, tipo, url_servidor, login, senha)
-select id, 'Minha lista', 'xtream', 'http://servidor:8080', 'login', 'senha'
-from public.perfis where usuario = 'fulano';
-
--- Bloquear / desconectar aparelho / manutenção
-update public.perfis set status = 'bloqueado', motivo_bloqueio = 'Pagamento pendente' where usuario = 'fulano';
-update public.aparelhos set ativo = false where nome = 'TV da Sala';
-update public.config_app set valor = 'true' where chave = 'manutencao';
+update public.config_app set valor = 'true' where chave = 'manutencao';  -- liga a manutenção
 ```
 
 ## Rodar e compilar

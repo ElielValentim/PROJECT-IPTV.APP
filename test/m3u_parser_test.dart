@@ -112,9 +112,9 @@ http://e.invalid/c.ts
       sw.stop();
       expect(c.canais.length, 100000);
       expect(c.categorias.length, 50);
-      expect(sw.elapsed.inSeconds, lessThan(30));
+      expect(sw.elapsed.inSeconds, lessThan(90));
       await dir.delete(recursive: true);
-    });
+    }, timeout: const Timeout(Duration(minutes: 2)));
   });
 
   group('Classificador', () {

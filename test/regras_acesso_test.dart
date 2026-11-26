@@ -52,6 +52,25 @@ void main() {
       expect(e.decisao, DecisaoAcesso.liberado);
       expect(e.avisoVencimento, isFalse);
     });
+    test('admin sempre entra (pendente, sem mensalidade, aparelho desativado, sem tela, manutenção, versão antiga)', () {
+      final e = RegrasAcesso.avaliar(
+        InfoAcesso(
+          autenticado: true,
+          perfilEncontrado: true,
+          servidorAgora: DateTime.utc(2026, 11, 25),
+          config: const AppConfig(manutencao: true, versaoMinima: '9.0.0'),
+          statusPerfil: 'pendente',
+          papel: 'admin',
+          temMensalidade: false,
+          aparelhoRegistrado: true,
+          aparelhoAtivo: false,
+          aparelhoPermitido: false,
+        ),
+        versaoApp: v,
+      );
+      expect(e.decisao, DecisaoAcesso.liberado);
+      expect(e.avisoVencimento, isFalse);
+    });
     test('admin entra mesmo com mensalidade vencida', () {
       expect(
         RegrasAcesso.avaliar(
