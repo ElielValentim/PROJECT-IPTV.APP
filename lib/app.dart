@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/device/device_profile.dart';
 import 'core/theme/app_theme.dart';
+import 'core/tv/garantir_foco.dart';
 import 'data/local/preferences.dart';
 import 'l10n/app_localizations.dart';
 import 'router/app_router.dart';
@@ -50,7 +51,11 @@ class VnexusApp extends ConsumerWidget {
         );
         return MediaQuery(
           data: mq.copyWith(textScaler: escala),
-          child: child ?? const SizedBox.shrink(),
+          child: GarantirFocoTv(
+            ativo: isTv,
+            mudancas: router.routerDelegate,
+            child: child ?? const SizedBox.shrink(),
+          ),
         );
       },
     );
