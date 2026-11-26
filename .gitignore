@@ -9,6 +9,9 @@
 credentials*.json
 secrets*.json
 service-account*.json
+# Credenciais reais de teste (lista IPTV) — nunca versionar
+*.local.json
+!*.example.json
 
 # Documentação interna e prompts para IA (fica só no meu computador)
 docs/
