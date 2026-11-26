@@ -1,53 +1,34 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/widgets/comuns.dart';
-import '../../router/rotas.dart';
+import '../../data/supabase/acesso_controller.dart';
+import '../listas/listas_controller.dart';
 
-/// Splash: logo oficial + carregamento.
-class SplashScreen extends StatefulWidget {
+/// Splash: logo oficial + carregamento. Enquanto aparece, o app confere a
+/// sessão, `config_app` (manutenção, versão mínima), o perfil e a mensalidade.
+/// O roteador sai daqui sozinho quando a verificação termina.
+class SplashScreen extends ConsumerWidget {
   const SplashScreen({super.key});
 
   @override
-  State<SplashScreen> createState() => _SplashScreenState();
-}
-
-class _SplashScreenState extends State<SplashScreen> {
-  Timer? _t;
-
-  @override
-  void initState() {
-    super.initState();
-    _t = Timer(const Duration(milliseconds: 1200), () {
-      if (mounted) context.go(Rotas.inicio);
-    });
-  }
-
-  @override
-  void dispose() {
-    _t?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => const Scaffold(
-    body: FundoMarca(
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            LogoVnexus(altura: 160),
-            SizedBox(height: 36),
-            SizedBox(
-              width: 30,
-              height: 30,
-              child: CircularProgressIndicator(strokeWidth: 3),
-            ),
-          ],
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Mantém os controladores vivos e iniciando.
+    ref.watch(acessoProvider);
+    ref.watch(listasProvider);
+    return const Scaffold(
+      body: FundoMarca(
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              LogoVnexus(altura: 160),
+              SizedBox(height: 36),
+              SizedBox(width: 30, height: 30, child: CircularProgressIndicator(strokeWidth: 3)),
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }

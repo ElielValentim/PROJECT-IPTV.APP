@@ -1,0 +1,139 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../core/constants.dart';
+import '../../core/env.dart';
+import '../../core/errors.dart';
+
+/// Cliente do Supabase, ou `null` quando o app foi compilado sem as chaves.
+final supabaseProvider = Provider<SupabaseClient?>((ref) {
+  if (!Env.supabaseConfigurado) return null;
+  try {
+    return Supabase.instance.client;
+  } catch (_) {
+    return null;
+  }
+});
+
+/// Regras do nome de usuário: minúsculas, letras/números/ponto/sublinhado, 3 a 24.
+final regexUsuario = RegExp(r'^[a-z0-9._]{3,24}$');
+
+String emailInterno(String usuario) =>
+    '${usuario.trim().toLowerCase()}@${AppConst.dominioEmailInterno}';
+
+class AuthRepository {
+  AuthRepository(this._sb);
+  final SupabaseClient? _sb;
+
+  SupabaseClient get _c {
+    final c = _sb;
+    if (c == null) {
+      throw const AppException(
+        'O app não está configurado com o servidor. Fale com o suporte.',
+      );
+    }
+    return c;
+  }
+
+  Session? get sessao => _sb?.auth.currentSession;
+  String? get uid => _sb?.auth.currentUser?.id;
+
+  Future<void> entrar(String usuario, String senha) async {
+    try {
+      await _c.auth.signInWithPassword(
+        email: emailInterno(usuario),
+        password: senha,
+      );
+    } on AuthException catch (e) {
+      throw AppException(_traduzirAuth(e));
+    } catch (e) {
+      throw AppException(mensagemAmigavel(e));
+    }
+  }
+
+  /// Cria a conta. Retorna `true` se já entrou (confirmação de e-mail desativada).
+  Future<bool> cadastrar({
+    required String nome,
+    required String usuario,
+    required String whatsapp,
+    required String senha,
+  }) async {
+    final u = usuario.trim().toLowerCase();
+    try {
+      final r = await _c.auth.signUp(
+        email: emailInterno(u),
+        password: senha,
+        data: {
+          'usuario': u,
+          'nome': nome.trim(),
+          'whatsapp': whatsapp.replaceAll(RegExp(r'\D'), ''),
+        },
+      );
+      if (r.session == null) {
+        // Confirmação de e-mail ligada no painel: tenta entrar direto.
+        try {
+          await entrar(u, senha);
+        } catch (_) {
+          throw const AppException(
+            'Conta criada, mas o servidor exige confirmação de e-mail. '
+            'Peça ao administrador para desativar essa opção.',
+          );
+        }
+      }
+      return true;
+    } on AuthException catch (e) {
+      throw AppException(_traduzirAuth(e));
+    } on AppException {
+      rethrow;
+    } catch (e) {
+      throw AppException(mensagemAmigavel(e));
+    }
+  }
+
+  /// `true` se o nome de usuário pode ser usado.
+  Future<bool> usuarioDisponivel(String usuario) async {
+    final u = usuario.trim().toLowerCase();
+    if (!regexUsuario.hasMatch(u)) return false;
+    final r = await _c.rpc('usuario_disponivel', params: {'p_usuario': u});
+    return r == true;
+  }
+
+  Future<void> sair() async {
+    try {
+      await _sb?.auth.signOut();
+    } catch (_) {
+      // Mesmo sem internet a sessão local é apagada.
+    }
+  }
+
+  String _traduzirAuth(AuthException e) {
+    final m = e.message.toLowerCase();
+    if (m.contains('invalid login') || m.contains('invalid credentials')) {
+      return 'Usuário ou senha incorretos.';
+    }
+    if (m.contains('already registered') || m.contains('already been registered') ||
+        m.contains('user already exists')) {
+      return 'Este nome de usuário já está em uso.';
+    }
+    if (m.contains('database error saving new user')) {
+      return 'Não foi possível criar a conta. O nome de usuário pode já existir.';
+    }
+    if (m.contains('password') && (m.contains('6') || m.contains('short') || m.contains('weak'))) {
+      return 'A senha precisa ter pelo menos 6 caracteres.';
+    }
+    if (m.contains('email not confirmed')) {
+      return 'Conta aguardando confirmação no servidor. Fale com o suporte.';
+    }
+    if (m.contains('rate limit') || m.contains('too many')) {
+      return 'Muitas tentativas. Aguarde alguns minutos e tente de novo.';
+    }
+    if (m.contains('network') || m.contains('socket') || m.contains('failed host lookup')) {
+      return 'Sem conexão com o servidor. Confira a sua internet.';
+    }
+    return 'Não foi possível concluir. Tente novamente.';
+  }
+}
+
+final authRepositoryProvider = Provider<AuthRepository>(
+  (ref) => AuthRepository(ref.watch(supabaseProvider)),
+);

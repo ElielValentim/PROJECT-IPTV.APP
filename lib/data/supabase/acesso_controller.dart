@@ -1,8 +1,327 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../core/constants.dart';
+import '../../core/device/device_profile.dart';
+import '../local/armazenamento_seguro.dart';
+import '../local/preferences.dart';
+import 'auth_repository.dart';
+import 'modelos_acesso.dart';
+import 'regras_acesso.dart';
 
-/// Número de WhatsApp de suporte (será lido de `config_app` na etapa 2).
+/// Eventos de tempo real (nome da tabela que mudou). Outros módulos escutam
+/// para recarregar a lista do admin, os avisos etc.
+final eventosTempoRealProvider = Provider<StreamController<String>>((ref) {
+  final c = StreamController<String>.broadcast();
+  ref.onDispose(c.close);
+  return c;
+});
+
+/// Controla o acesso ao app: sessão, perfil, mensalidade, aparelho,
+/// manutenção, versão mínima, tempo real e regra offline.
+class AcessoController extends Notifier<EstadoAcesso>
+    with WidgetsBindingObserver {
+  static const _chaveCache = 'acesso.cache';
+  static const _timeout = Duration(seconds: 15);
+
+  Future<void>? _rodando;
+  RealtimeChannel? _canal;
+  String? _canalUid;
+  Timer? _debounce;
+  Timer? _periodico;
+  StreamSubscription<AuthState>? _authSub;
+
+  SupabaseClient? get _sb => ref.read(supabaseProvider);
+
+  @override
+  EstadoAcesso build() {
+    WidgetsBinding.instance.addObserver(this);
+    _periodico = Timer.periodic(
+      const Duration(minutes: 15),
+      (_) => verificar(),
+    );
+    final sb = ref.read(supabaseProvider);
+    _authSub = sb?.auth.onAuthStateChange.listen((data) {
+      if (data.event == AuthChangeEvent.signedOut) {
+        _pararTempoReal();
+        state = EstadoAcesso(
+          decisao: DecisaoAcesso.semSessao,
+          config: state.config,
+        );
+      }
+    });
+    ref.onDispose(() {
+      WidgetsBinding.instance.removeObserver(this);
+      _periodico?.cancel();
+      _debounce?.cancel();
+      _authSub?.cancel();
+      _pararTempoReal();
+    });
+    Future.microtask(verificar);
+    return EstadoAcesso.carregando;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) verificar();
+  }
+
+  /// Confere o acesso no servidor (ou no cache, se estiver sem internet).
+  Future<void> verificar() {
+    return _rodando ??= _verificar().whenComplete(() => _rodando = null);
+  }
+
+  Future<void> _verificar() async {
+    final perfil = ref.read(deviceProfileProvider);
+    final sb = _sb;
+
+    if (sb == null) {
+      state = kDebugMode
+          ? const EstadoAcesso(
+              decisao: DecisaoAcesso.liberado,
+              modoDesenvolvedor: true,
+            )
+          : const EstadoAcesso(decisao: DecisaoAcesso.naoConfigurado);
+      return;
+    }
+
+    final sessao = sb.auth.currentSession;
+    if (sessao == null) {
+      _pararTempoReal();
+      var cfg = state.config;
+      try {
+        final linhas = await sb
+            .from('config_app')
+            .select('chave, valor')
+            .timeout(_timeout);
+        cfg = AppConfig.fromMap({
+          for (final l in linhas) l['chave'] as String: l['valor'],
+        });
+      } catch (_) {}
+      DecisaoAcesso d = DecisaoAcesso.semSessao;
+      if (cfg.manutencao) {
+        d = DecisaoAcesso.manutencao;
+      } else if (RegrasAcesso.compararVersoes(
+            perfil.versaoApp,
+            cfg.versaoMinima,
+          ) <
+          0) {
+        d = DecisaoAcesso.atualizacao;
+      }
+      state = EstadoAcesso(decisao: d, config: cfg);
+      return;
+    }
+
+    try {
+      final deviceId = await ref.read(deviceIdProvider.future);
+      await _registrarAparelho(sb, sessao.user.id, deviceId, perfil);
+      final r = await sb
+          .rpc('verificar_acesso', params: {'p_device_id': deviceId})
+          .timeout(_timeout);
+      final info = InfoAcesso.fromMap(Map<String, dynamic>.from(r as Map));
+      await _salvarCache(
+        CacheAcesso(info: info, verificadoEmLocal: DateTime.now().toUtc()),
+      );
+      state = RegrasAcesso.avaliar(info, versaoApp: perfil.versaoApp);
+      _iniciarTempoReal(sb, sessao.user.id);
+    } on AuthException catch (e) {
+      if (_ehErroDeRede(e)) {
+        _usarCache(perfil.versaoApp);
+      } else {
+        // Sessão inválida/expirada sem renovação: volta para o login.
+        await ref.read(authRepositoryProvider).sair();
+        await _limparCache();
+        state = EstadoAcesso(
+          decisao: DecisaoAcesso.semSessao,
+          config: state.config,
+        );
+      }
+    } catch (e) {
+      debugPrint('Falha ao verificar acesso: ${e.runtimeType}');
+      _usarCache(perfil.versaoApp);
+    }
+  }
+
+  void _usarCache(String versao) {
+    state = RegrasAcesso.avaliarOffline(
+      _lerCache(),
+      agoraLocal: DateTime.now(),
+      versaoApp: versao,
+    );
+  }
+
+  bool _ehErroDeRede(Object e) {
+    if (e is SocketException || e is TimeoutException) return true;
+    if (e is AuthRetryableFetchException) return true;
+    final s = e.toString().toLowerCase();
+    return s.contains('socket') ||
+        s.contains('failed host lookup') ||
+        s.contains('connection') ||
+        s.contains('network');
+  }
+
+  Future<void> _registrarAparelho(
+    SupabaseClient sb,
+    String uid,
+    String deviceId,
+    DeviceProfile perfil,
+  ) async {
+    final prefs = ref.read(sharedPrefsProvider);
+    final nome = prefs.getString('aparelho.nome') ?? perfil.nomeSugerido;
+    try {
+      final atualizados = await sb
+          .from('aparelhos')
+          .update({
+            'nome': nome,
+            'ultimo_acesso': DateTime.now().toUtc().toIso8601String(),
+            'versao_app': perfil.versaoApp,
+          })
+          .eq('usuario_id', uid)
+          .eq('device_id', deviceId)
+          .select('id')
+          .timeout(_timeout);
+      if (atualizados.isEmpty) {
+        await sb
+            .from('aparelhos')
+            .insert({
+              'usuario_id': uid,
+              'device_id': deviceId,
+              'nome': nome,
+              'plataforma': perfil.plataforma,
+              'modelo': perfil.modelo,
+              'versao_app': perfil.versaoApp,
+            })
+            .timeout(_timeout);
+      }
+    } catch (e) {
+      if (_ehErroDeRede(e)) rethrow;
+      debugPrint('Registro do aparelho falhou: ${e.runtimeType}');
+    }
+  }
+
+  void _iniciarTempoReal(SupabaseClient sb, String uid) {
+    if (_canal != null && _canalUid == uid) return;
+    _pararTempoReal();
+    final eventos = ref.read(eventosTempoRealProvider);
+
+    void aoMudar(String tabela) {
+      if (!eventos.isClosed) eventos.add(tabela);
+      _debounce?.cancel();
+      _debounce = Timer(const Duration(milliseconds: 700), verificar);
+    }
+
+    final filtroUsuario = PostgresChangeFilter(
+      type: PostgresChangeFilterType.eq,
+      column: 'usuario_id',
+      value: uid,
+    );
+    _canalUid = uid;
+    _canal = sb.channel('acesso-$uid')
+      ..onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'perfis',
+        filter: PostgresChangeFilter(
+          type: PostgresChangeFilterType.eq,
+          column: 'id',
+          value: uid,
+        ),
+        callback: (_) => aoMudar('perfis'),
+      )
+      ..onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'mensalidades',
+        filter: filtroUsuario,
+        callback: (_) => aoMudar('mensalidades'),
+      )
+      ..onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'aparelhos',
+        filter: filtroUsuario,
+        callback: (_) => aoMudar('aparelhos'),
+      )
+      ..onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'listas',
+        filter: filtroUsuario,
+        callback: (_) => aoMudar('listas'),
+      )
+      ..onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'avisos',
+        callback: (_) => aoMudar('avisos'),
+      )
+      ..onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'config_app',
+        callback: (_) => aoMudar('config_app'),
+      )
+      ..subscribe();
+  }
+
+  void _pararTempoReal() {
+    final c = _canal;
+    _canal = null;
+    _canalUid = null;
+    if (c != null) {
+      try {
+        _sb?.removeChannel(c);
+      } catch (_) {}
+    }
+  }
+
+  CacheAcesso? _lerCache() {
+    try {
+      final s = ref.read(sharedPrefsProvider).getString(_chaveCache);
+      if (s == null) return null;
+      return CacheAcesso.fromMap(jsonDecode(s) as Map<String, dynamic>);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _salvarCache(CacheAcesso c) => ref
+      .read(sharedPrefsProvider)
+      .setString(_chaveCache, jsonEncode(c.toMap()));
+
+  Future<void> _limparCache() =>
+      ref.read(sharedPrefsProvider).remove(_chaveCache);
+
+  /// Depois de entrar ou criar conta.
+  Future<void> aposLogin() async {
+    await _limparCache();
+    await verificar();
+  }
+
+  Future<void> sair() async {
+    _pararTempoReal();
+    await ref.read(authRepositoryProvider).sair();
+    await _limparCache();
+    state = EstadoAcesso(decisao: DecisaoAcesso.semSessao, config: state.config);
+  }
+}
+
+final acessoProvider = NotifierProvider<AcessoController, EstadoAcesso>(
+  AcessoController.new,
+);
+
+/// Número de WhatsApp de suporte (`config_app.whatsapp_suporte` tem prioridade).
 final whatsappSuporteProvider = Provider<String>(
-  (ref) => AppConst.whatsappPadrao,
+  (ref) => ref.watch(acessoProvider.select((a) => a.config.whatsappSuporte)),
+);
+
+/// O usuário já escolheu o nome deste aparelho?
+final nomeAparelhoDefinidoProvider = StateProvider<bool>(
+  (ref) =>
+      ref.read(sharedPrefsProvider).getBool('aparelho.nome_definido') ?? false,
 );
