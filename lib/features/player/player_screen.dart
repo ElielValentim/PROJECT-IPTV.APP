@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:screen_brightness/screen_brightness.dart';
@@ -18,9 +19,13 @@ import '../../core/utils/texto.dart';
 import '../../core/widgets/comuns.dart';
 import '../../data/iptv/modelos.dart';
 import '../../data/local/catalogo_repository.dart';
+import '../../data/local/preferencias_vod.dart';
 import '../../data/local/preferences.dart';
+import '../../router/rotas.dart';
 import '../listas/listas_controller.dart';
 import 'item_reproducao.dart';
+import 'logica_vod.dart';
+import 'widgets_vod.dart';
 
 class PlayerScreen extends ConsumerStatefulWidget {
   const PlayerScreen({super.key, required this.pedido});
@@ -81,9 +86,36 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   ProgramaEpg? _agora;
   ProgramaEpg? _proximo;
 
-  // Próximo episódio
-  int? _contagemProximo;
-  Timer? _timerProximo;
+  // Filmes e séries (estilo Netflix) --------------------------------------
+  late final PreferenciasVod _pv;
+  final _contador = ContadorAindaAssistindo();
+  bool _aindaAssistindo = false;
+  Timer? _timerAindaAssistindo;
+  int? _pendenteAuto;
+  Trecho? _abertura;
+  Trecho? _resumo;
+  List<Trecho> _amostrasAbertura = [];
+  List<Trecho> _amostrasResumo = [];
+  List<int> _amostrasCreditos = [];
+  final _acum = AcumuladorSalto();
+  Trecho? _aberturaUsada;
+  DateTime? _aberturaUsadaEm;
+  bool _puladaAuto = false;
+  bool _fimMostrado = false;
+  bool _assistindoCreditos = false;
+  bool _modoPos = false;
+  List<SugestaoVod> _sugestoes = const [];
+  bool _concluidoMarcado = false;
+  bool _bloqueado = false;
+  bool _carregandoTitulo = false;
+  bool? _rippleEsquerda;
+  int _rippleSeg = 0;
+  Timer? _timerRipple;
+  int _repeticoesSeta = 0;
+  Duration? _alvoSeek;
+  DateTime? _alvoSeekEm;
+  bool _sonoFimEpisodio = false;
+  double _escalaLegenda = 1.0;
 
   // Gestos (celular)
   String? _gestoTexto;
@@ -100,6 +132,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     super.initState();
     _isTv = ref.read(isTvProvider);
     _repo = ref.read(catalogoRepositoryProvider);
+    _pv = ref.read(preferenciasVodProvider(widget.pedido.listaId));
     final cfg = ref.read(settingsProvider);
     _proporcao = cfg.proporcao;
     _indice = widget.pedido.indice.clamp(0, widget.pedido.fila.length - 1);
@@ -162,6 +195,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           }
         }
         if (mounted && (_controles || !_item.aoVivo)) setState(() => _posicao = v);
+        if (_carregandoTitulo && v > Duration.zero && mounted) setState(() => _carregandoTitulo = false);
+        if (!_item.aoVivo) _marcos(v);
       }),
       s.duration.listen((v) => setState(() => _duracao = v)),
       s.buffer.listen((v) {
@@ -216,6 +251,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         (i.referrer?.isNotEmpty ?? false) ? 'Referer: ${i.referrer!.replaceAll(',', r'\,')}' : '',
       );
       await nativo.setProperty('network-timeout', '20');
+      // Velocidade diferente de 1x sem mudar o tom da voz.
+      await nativo.setProperty('audio-pitch-correction', 'yes');
       await nativo.setProperty('cache', 'yes');
       await nativo.setProperty('cache-secs', switch (cfg.buffer) {
         ModoBuffer.curto => '10',
@@ -237,7 +274,6 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   Future<void> _abrir(ItemReproducao i, {bool perguntarRetomar = false, bool alternativa = false}) async {
     _timerReconexao?.cancel();
-    _cancelarProximo();
     setState(() {
       _item = i;
       _erroFinal = null;
@@ -245,14 +281,39 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       _usandoAlternativa = alternativa;
       if (!alternativa) _tentativas = 0;
       _agora = _proximo = null;
+      if (!alternativa) {
+        _fimMostrado = false;
+        _assistindoCreditos = false;
+        _modoPos = false;
+        _sugestoes = const [];
+        _concluidoMarcado = false;
+        _puladaAuto = false;
+        _aberturaUsada = null;
+        _aindaAssistindo = false;
+        _carregandoTitulo = true;
+      }
     });
+    if (!alternativa && _velocidade != 1.0) {
+      _velocidade = 1.0;
+      _player.setRate(1.0);
+    }
+    if (!i.aoVivo && !alternativa) await _carregarMarcacoes(i);
     _ultimoAvanco = DateTime.now();
     _erroEm = null;
 
     Duration? inicio;
     if (!i.aoVivo && perguntarRetomar) {
       final p = await _repo.progresso(widget.pedido.listaId, i.chaveProgresso);
-      if (p != null && !p.concluido && p.posicaoMs > 30000 && mounted) {
+      final durSalva = Duration(milliseconds: p?.duracaoMs ?? 0);
+      final credSalvo = InicioCreditos.calcular(
+        duracao: durSalva,
+        serie: i.tipo == TipoReproducao.episodio,
+        aprendido: _amostrasCreditos,
+      );
+      if (p != null &&
+          !p.concluido &&
+          mounted &&
+          RegrasProgresso.perguntarRetomar(Duration(milliseconds: p.posicaoMs), durSalva, credSalvo)) {
         final pos = Duration(milliseconds: p.posicaoMs);
         final continuar = await _perguntarRetomar(pos);
         if (!mounted) return;
@@ -301,7 +362,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   }
 
   void _verificarTravamento() {
-    if (!mounted || _erroFinal != null || _contagemProximo != null) return;
+    if (!mounted || _erroFinal != null || _aindaAssistindo) return;
     final agora = DateTime.now();
     final travadoBuffer = _bufferDesde != null && agora.difference(_bufferDesde!) > const Duration(seconds: 10);
     final erroSemAvanco = _erroEm != null &&
@@ -379,32 +440,369 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       posicao: _posicao,
       duracao: _duracao,
       extra: _item.extra,
+      concluido: RegrasProgresso.concluido(_posicao, _duracao, _inicioCreditos),
     );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Filmes e séries: créditos, próximo episódio, abertura aprendida
+  // ---------------------------------------------------------------------------
+
+  bool get _ehSerie => _item.tipo == TipoReproducao.episodio;
+
+  String _chaveMarcacao(ItemReproducao i) =>
+      i.tipo == TipoReproducao.episodio ? 'serie:${i.extra['serieId'] ?? i.titulo}' : 'filmes';
+
+  Duration? get _inicioCreditos => _item.aoVivo
+      ? null
+      : InicioCreditos.calcular(duracao: _duracao, serie: _ehSerie, aprendido: _amostrasCreditos);
+
+  static int _int(Object? v) => v is int ? v : int.tryParse('$v') ?? 0;
+
+  /// Índice do próximo episódio na fila (mesma temporada; senão a próxima).
+  int? get _proximoIndice {
+    if (!_ehSerie) return null;
+    final fila = widget.pedido.fila;
+    return indiceProximoEpisodio([
+      for (final f in fila) (temporada: _int(f.extra['temporada']), numero: _int(f.extra['numero'])),
+    ], _indice);
+  }
+
+  String _tituloEpisodio(ItemReproducao i) => i.subtitulo ?? i.titulo;
+
+  Future<void> _carregarMarcacoes(ItemReproducao i) async {
+    final lista = widget.pedido.listaId;
+    final chave = _chaveMarcacao(i);
+    try {
+      final cr = await _repo.amostras(lista, chave, 'creditos');
+      _amostrasCreditos = [for (final v in cr) if (v is num) v.toInt()];
+      if (i.tipo == TipoReproducao.episodio) {
+        _amostrasAbertura = [for (final v in await _repo.amostras(lista, chave, 'abertura')) ?Trecho.fromJson(v)];
+        _amostrasResumo = [for (final v in await _repo.amostras(lista, chave, 'resumo')) ?Trecho.fromJson(v)];
+      } else {
+        _amostrasAbertura = [];
+        _amostrasResumo = [];
+      }
+    } catch (_) {}
+    _abertura = AprendizadoAbertura.media(_amostrasAbertura);
+    // O resumo só vale do episódio 2 em diante.
+    _resumo = _int(i.extra['numero']) >= 2 ? AprendizadoAbertura.media(_amostrasResumo) : null;
+  }
+
+  Future<void> _salvarAmostra(String tipo, Trecho t) async {
+    if (tipo == 'abertura') {
+      _amostrasAbertura = AprendizadoAbertura.adicionar(_amostrasAbertura, t);
+      _abertura = AprendizadoAbertura.media(_amostrasAbertura);
+    } else {
+      _amostrasResumo = AprendizadoAbertura.adicionar(_amostrasResumo, t);
+      _resumo = AprendizadoAbertura.media(_amostrasResumo);
+    }
+    final l = tipo == 'abertura' ? _amostrasAbertura : _amostrasResumo;
+    await _repo.salvarAmostras(widget.pedido.listaId, _chaveMarcacao(_item), tipo, [for (final x in l) x.toJson()]);
+  }
+
+  Future<void> _salvarAmostraCreditos(int segundosAntes) async {
+    final l = [..._amostrasCreditos, segundosAntes];
+    _amostrasCreditos = l.length > 3 ? l.sublist(l.length - 3) : l;
+    await _repo.salvarAmostras(widget.pedido.listaId, _chaveMarcacao(_item), 'creditos', _amostrasCreditos);
+  }
+
+  /// Qualquer interação do usuário (zera o "Ainda está assistindo?").
+  void _interagiu() => _contador.interacao();
+
+  /// Seek feito pelo usuário: alimenta o aprendizado da abertura.
+  void _registrarSalto(Duration antes, Duration depois) {
+    _interagiu();
+    if (!_ehSerie) return;
+    final a = antes.inMilliseconds / 1000;
+    final d = depois.inMilliseconds / 1000;
+    final usada = _aberturaUsada;
+    if (usada != null &&
+        _aberturaUsadaEm != null &&
+        DateTime.now().difference(_aberturaUsadaEm!) < const Duration(seconds: 20) &&
+        d < a) {
+      final ajuste = AprendizadoAbertura.ajusteAposVoltar(usada, d);
+      if (ajuste != null) _salvarAmostra('abertura', ajuste);
+      _aberturaUsada = null;
+      return;
+    }
+    if (d > a) _acum.registrar(a, d, DateTime.now());
+  }
+
+  void _aprenderSalto(Trecho t) {
+    if (!_ehSerie) return;
+    final numero = _int(_item.extra['numero']);
+    final ab = _abertura;
+    final ehResumo = numero >= 2 && t.inicio < AprendizadoAbertura.limiteInicioResumo && ab != null && t.fim <= ab.inicio + 5;
+    if (ehResumo) {
+      final r = AprendizadoAbertura.avaliarSalto(t.inicio, t.fim, resumo: true);
+      if (r != null) _salvarAmostra('resumo', r);
+      return;
+    }
+    final r = AprendizadoAbertura.avaliarSalto(t.inicio, t.fim);
+    if (r != null) _salvarAmostra('abertura', r);
+  }
+
+  /// Trecho com botão "Pular" visível agora (resumo tem prioridade).
+  (String, Trecho)? get _segmentoPular {
+    if (_item.aoVivo || _fimMostrado || _modoPos || !_ehSerie) return null;
+    final s = _posicao.inMilliseconds / 1000;
+    if (AprendizadoAbertura.mostrarBotao(s, _resumo)) return ('Pular resumo', _resumo!);
+    if (AprendizadoAbertura.mostrarBotao(s, _abertura)) return ('Pular abertura', _abertura!);
+    return null;
+  }
+
+  void _pular((String, Trecho) seg) {
+    _interagiu();
+    final alvo = Duration(milliseconds: (seg.$2.fim * 1000).round());
+    _player.seek(alvo);
+    if (seg.$1 == 'Pular abertura') {
+      _aberturaUsada = seg.$2;
+      _aberturaUsadaEm = DateTime.now();
+    }
+    _foco.requestFocus();
+  }
+
+  /// Verificado a cada atualização de posição (filmes e séries).
+  void _marcos(Duration v) {
+    final salto = _acum.fechar(DateTime.now());
+    if (salto != null) _aprenderSalto(salto);
+
+    final ab = _abertura;
+    final s = v.inMilliseconds / 1000;
+    if (_pv.pularAberturaAuto && _ehSerie && !_puladaAuto && ab != null && s >= ab.inicio && s < ab.fim - 2) {
+      _puladaAuto = true;
+      _player.seek(Duration(milliseconds: (ab.fim * 1000).round()));
+      _mostrarAviso('Abertura pulada');
+    }
+
+    final cred = _inicioCreditos;
+    if (cred == null) return;
+    if (v >= cred) {
+      if (!_concluidoMarcado) {
+        _concluidoMarcado = true;
+        _marcarConcluido();
+      }
+      if (!_fimMostrado && !_assistindoCreditos) _mostrarFim();
+    } else if (_fimMostrado || _assistindoCreditos || _concluidoMarcado) {
+      // Voltou a barra para antes dos créditos: o cartão some.
+      if (v < cred - const Duration(seconds: 2)) {
+        setState(() {
+          _fimMostrado = false;
+          _assistindoCreditos = false;
+          _modoPos = false;
+          _concluidoMarcado = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _marcarConcluido() async {
+    await _salvarProgresso();
+    final n = _proximoIndice;
+    if (n == null) return;
+    final prox = widget.pedido.fila[n];
+    await _repo.apontarProximoEpisodio(
+      listaId: widget.pedido.listaId,
+      chave: prox.chaveProgresso,
+      titulo: prox.subtitulo == null ? prox.titulo : '${prox.titulo} • ${prox.subtitulo}',
+      capa: prox.capa,
+      extra: prox.extra,
+    );
+  }
+
+  void _mostrarFim() {
+    if (_proximoIndice != null) {
+      setState(() => _fimMostrado = true);
+    } else {
+      _entrarModoPos();
+    }
+  }
+
+  void _assistirCreditos() {
+    _interagiu();
+    setState(() {
+      _assistindoCreditos = true;
+      _modoPos = false;
+    });
+    _foco.requestFocus();
+    _mostrarAviso('Assistindo os créditos');
+  }
+
+  /// Próximo episódio: automático (fim da contagem / fim do vídeo) ou pedido.
+  void _iniciarProximo({required bool auto}) {
+    final n = _proximoIndice;
+    if (n == null) {
+      _entrarModoPos();
+      return;
+    }
+    if (!auto) {
+      _interagiu();
+    } else if (_pv.perguntarAssistindo && _contador.aoIniciarAutomatico(isTv: _isTv)) {
+      _perguntarAindaAssistindo(n);
+      return;
+    }
+    _irPara(n);
+  }
+
+  /// Botão "Próximo ep." antes dos créditos: ensina quando os créditos começam.
+  void _proximoManual() {
+    final cred = _inicioCreditos;
+    if (cred != null && _posicao < cred) {
+      final a = InicioCreditos.amostraAntecipacao(_posicao, _duracao);
+      if (a != null) _salvarAmostraCreditos(a);
+    }
+    _iniciarProximo(auto: false);
+  }
+
+  void _perguntarAindaAssistindo(int indice) {
+    _player.pause();
+    _salvarProgresso();
+    _timerControles?.cancel();
+    setState(() {
+      _aindaAssistindo = true;
+      _pendenteAuto = indice;
+      _controles = false;
+      _fimMostrado = false;
+    });
+    _timerAindaAssistindo?.cancel();
+    _timerAindaAssistindo = Timer(const Duration(minutes: 5), () {
+      if (mounted) Navigator.of(context).maybePop();
+    });
+  }
+
+  void _continuarAssistindo() {
+    _timerAindaAssistindo?.cancel();
+    _interagiu();
+    final n = _pendenteAuto;
+    setState(() {
+      _aindaAssistindo = false;
+      _pendenteAuto = null;
+    });
+    if (n != null) _irPara(n);
+  }
+
+  /// Fim de filme ou da série: créditos em janela pequena + 3 sugestões.
+  Future<void> _entrarModoPos() async {
+    if (_modoPos) return;
+    _timerControles?.cancel();
+    setState(() {
+      _modoPos = true;
+      _fimMostrado = true;
+      _controles = false;
+    });
+    final lista = widget.pedido.listaId;
+    final cat = _item.extra['categoriaId']?.toString();
+    final r = <SugestaoVod>[];
+    try {
+      if (_ehSerie) {
+        final atual = _item.extra['serieId']?.toString();
+        for (final s in await _repo.series(lista, categoriaId: cat, limite: 30)) {
+          if (s.extId == atual) continue;
+          r.add(SugestaoVod(id: s.extId, titulo: s.nome, capa: s.capa, info: s.ano?.toString(), serie: true));
+          if (r.length == 3) break;
+        }
+      } else {
+        final cands = (await _repo.filmes(lista, categoriaId: cat, limite: 40)).where((f) => f.extId != _item.id).toList();
+        final prog = await _repo.progressosPorChaves(lista, [for (final f in cands) 'filme:${f.extId}']);
+        for (final f in cands) {
+          if (prog['filme:${f.extId}']?.concluido ?? false) continue;
+          r.add(SugestaoVod(id: f.extId, titulo: f.nome, capa: f.capa, info: f.ano?.toString()));
+          if (r.length == 3) break;
+        }
+      }
+    } catch (_) {}
+    if (mounted) setState(() => _sugestoes = r);
+  }
+
+  void _abrirSugestao(SugestaoVod s) {
+    final router = GoRouter.of(context);
+    _sair();
+    router.push('${s.serie ? Rotas.serie : Rotas.filme}/${Uri.encodeComponent(s.id)}');
+  }
+
+  /// Sai do player. Num filme, sair pouco antes do fim ensina onde começam os créditos.
+  void _sair() {
+    if (!_item.aoVivo && !_ehSerie && !_fimMostrado) {
+      final a = InicioCreditos.amostraAntecipacao(_posicao, _duracao);
+      if (a != null) _salvarAmostraCreditos(a);
+    }
+    Navigator.of(context).pop();
   }
 
   void _aoTerminarVod() {
     _salvarProgresso();
-    final temProximo = _item.tipo == TipoReproducao.episodio && _indice + 1 < widget.pedido.fila.length;
-    if (!temProximo) {
+    if (_sonoFimEpisodio) {
       if (mounted) Navigator.of(context).maybePop();
       return;
     }
-    setState(() => _contagemProximo = 10);
-    _timerProximo = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (!mounted) return;
-      final n = (_contagemProximo ?? 1) - 1;
-      if (n <= 0) {
-        _irPara(_indice + 1);
-      } else {
-        setState(() => _contagemProximo = n);
-      }
-    });
+    if (_proximoIndice != null) {
+      _iniciarProximo(auto: true);
+      return;
+    }
+    if (!_modoPos && !_assistindoCreditos) {
+      _entrarModoPos();
+      return;
+    }
+    if (_assistindoCreditos && mounted) Navigator.of(context).maybePop();
   }
 
-  void _cancelarProximo() {
-    _timerProximo?.cancel();
-    _timerProximo = null;
-    if (_contagemProximo != null && mounted) setState(() => _contagemProximo = null);
+  Future<void> _abrirEpisodios() async {
+    _interagiu();
+    _timerControles?.cancel();
+    final fila = widget.pedido.fila;
+    final prog = await _repo.progressosPorChaves(widget.pedido.listaId, [for (final f in fila) f.chaveProgresso]);
+    final eps = [
+      for (final f in fila)
+        EpisodioPainel(
+          temporada: _int(f.extra['temporada']),
+          numero: _int(f.extra['numero']),
+          titulo: f.extra['episodioTitulo']?.toString() ?? _tituloEpisodio(f),
+          sinopse: f.extra['sinopse']?.toString(),
+          duracao: _int(f.extra['duracaoSeg']) > 0 ? Duration(seconds: _int(f.extra['duracaoSeg'])) : null,
+          progresso: () {
+            final p = prog[f.chaveProgresso];
+            if (p == null || p.duracaoMs <= 0) return 0.0;
+            return p.posicaoMs / p.duracaoMs;
+          }(),
+          concluido: prog[f.chaveProgresso]?.concluido ?? false,
+        ),
+    ];
+    if (!mounted) return;
+    final painel = PainelEpisodios(
+      titulo: _item.titulo,
+      episodios: eps,
+      atual: _indice,
+      onEscolher: (i) {
+        Navigator.of(context).pop();
+        _interagiu();
+        if (i != _indice) _irPara(i);
+      },
+    );
+    if (_isTv) {
+      await showGeneralDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        barrierLabel: 'Fechar',
+        barrierColor: Colors.black45,
+        pageBuilder: (_, _, _) => Align(
+          alignment: Alignment.centerRight,
+          child: Material(
+            color: const Color(0xF00E0C18),
+            child: SizedBox(width: 420, height: double.infinity, child: SafeArea(child: painel)),
+          ),
+        ),
+      );
+    } else {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: const Color(0xF00E0C18),
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
+        builder: (ctx) => SizedBox(height: MediaQuery.of(ctx).size.height * 0.85, child: painel),
+      );
+    }
+    if (mounted) _mostrarControles();
   }
 
   void _irPara(int i) {
@@ -420,16 +818,21 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   // Interface: controles, avisos e número do canal
   // ---------------------------------------------------------------------------
 
+  bool get _cartaoVisivel =>
+      _fimMostrado && !_modoPos && !_assistindoCreditos && !_aindaAssistindo && _proximoIndice != null;
+
   void _mostrarControles() {
+    if (_bloqueado || _modoPos || _aindaAssistindo) return;
     _timerControles?.cancel();
     if (!_controles) setState(() => _controles = true);
     _timerControles = Timer(const Duration(seconds: 5), () {
       if (mounted && !_painelCanais) {
         setState(() => _controles = false);
-        _foco.requestFocus();
+        // O cartão de próximo episódio e o "Pular abertura" ficam com o foco.
+        if (!_cartaoVisivel && _segmentoPular == null) _foco.requestFocus();
       }
     });
-    if (_isTv && !_focoPlay.hasFocus && !_painelCanais) {
+    if (_isTv && !_focoPlay.hasFocus && !_painelCanais && !_cartaoVisivel) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _controles) _focoPlay.requestFocus();
       });
@@ -487,18 +890,30 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     });
   }
 
-  void _seek(int segundos) {
+  void _seek(int segundos, {bool balao = false}) {
     if (_item.aoVivo || _duracao == Duration.zero) return;
-    var alvo = _posicao + Duration(seconds: segundos);
+    final agora = DateTime.now();
+    final base = (_alvoSeek != null && _alvoSeekEm != null && agora.difference(_alvoSeekEm!) < const Duration(milliseconds: 1200))
+        ? _alvoSeek!
+        : _posicao;
+    var alvo = base + Duration(seconds: segundos);
     if (alvo < Duration.zero) alvo = Duration.zero;
     if (alvo > _duracao) alvo = _duracao - const Duration(seconds: 1);
+    _registrarSalto(base, alvo);
+    _alvoSeek = alvo;
+    _alvoSeekEm = agora;
     _player.seek(alvo);
-    _mostrarAviso(segundos > 0 ? '+$segundos s' : '$segundos s');
+    if (_rippleEsquerda != null) return;
+    final sinal = segundos > 0 ? '+$segundos s' : '$segundos s';
+    _mostrarAviso(balao ? '${formatarDuracao(alvo)}   ($sinal)' : sinal);
   }
 
   KeyEventResult _tecla(FocusNode node, KeyEvent e) {
     if (e is! KeyDownEvent && e is! KeyRepeatEvent) return KeyEventResult.ignored;
     final k = e.logicalKey;
+    if (e is KeyDownEvent) _interagiu();
+    // Um botão em foco (Pular abertura, Próximo episódio...) recebe o OK.
+    if (TvKeys.isOk(k) && FocusManager.instance.primaryFocus != _foco) return KeyEventResult.ignored;
 
     final digito = TvKeys.digito(k);
     if (digito != null && _item.aoVivo && e is KeyDownEvent) {
@@ -538,23 +953,19 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     }
 
     if (TvKeys.isOk(k)) {
-      if (_contagemProximo != null) {
-        _irPara(_indice + 1);
-      } else {
-        _mostrarControles();
-      }
+      _mostrarControles();
       return KeyEventResult.handled;
     }
-    if (k == LogicalKeyboardKey.arrowLeft) {
+    if (k == LogicalKeyboardKey.arrowLeft || k == LogicalKeyboardKey.arrowRight) {
+      final direita = k == LogicalKeyboardKey.arrowRight;
       if (_item.aoVivo) {
-        _abrirPainelCanais();
-      } else {
-        _seek(-10);
+        if (!direita) _abrirPainelCanais();
+        return KeyEventResult.handled;
       }
-      return KeyEventResult.handled;
-    }
-    if (k == LogicalKeyboardKey.arrowRight) {
-      if (!_item.aoVivo) _seek(10);
+      // Segurar acelera: 10 s → 30 s → 60 s por passo.
+      _repeticoesSeta = e is KeyDownEvent ? 0 : _repeticoesSeta + 1;
+      final passo = _repeticoesSeta < 4 ? 10 : (_repeticoesSeta < 10 ? 30 : 60);
+      _seek(direita ? passo : -passo, balao: true);
       return KeyEventResult.handled;
     }
     if (k == LogicalKeyboardKey.arrowUp) {
@@ -569,11 +980,21 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   }
 
   void _voltar() {
+    if (_bloqueado) return;
+    if (_aindaAssistindo) {
+      Navigator.of(context).pop();
+      return;
+    }
+    // Voltar cancela o cartão de próximo episódio (continua nos créditos).
+    if (_fimMostrado && !_modoPos && !_assistindoCreditos && _proximoIndice != null) {
+      _assistirCreditos();
+      return;
+    }
     if (_painelCanais || _controles) {
       _esconderControles();
       return;
     }
-    Navigator.of(context).pop();
+    _sair();
   }
 
   void _abrirPainelCanais() {
@@ -590,6 +1011,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   // ---------------------------------------------------------------------------
 
   Future<void> _abrirOpcoes() async {
+    _interagiu();
     _timerControles?.cancel();
     await showModalBottomSheet<void>(
       context: context,
@@ -604,6 +1026,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         onLegenda: _player.setSubtitleTrack,
         onVideo: _player.setVideoTrack,
         onProporcao: (p) => setState(() => _proporcao = p),
+        escalaLegenda: _escalaLegenda,
+        onEscalaLegenda: (v) => setState(() => _escalaLegenda = v),
       ),
     );
     if (mounted) _mostrarControles();
@@ -614,15 +1038,18 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   // ---------------------------------------------------------------------------
 
   void _toqueDuplo(TapDownDetails d, double largura) {
-    if (_item.aoVivo) return;
-    final x = d.localPosition.dx;
-    if (x < largura / 3) {
-      _seek(-10);
-    } else if (x > largura * 2 / 3) {
-      _seek(10);
-    } else {
-      _player.playOrPause();
-    }
+    if (_item.aoVivo || _bloqueado) return;
+    final esquerda = d.localPosition.dx < largura / 2;
+    final emSequencia = _rippleEsquerda == esquerda && (_timerRipple?.isActive ?? false);
+    setState(() {
+      _rippleEsquerda = esquerda;
+      _rippleSeg = emSequencia ? _rippleSeg + 10 : 10;
+    });
+    _seek(esquerda ? -10 : 10);
+    _timerRipple?.cancel();
+    _timerRipple = Timer(const Duration(milliseconds: 900), () {
+      if (mounted) setState(() => _rippleEsquerda = null);
+    });
   }
 
   void _arrastoVertical(DragUpdateDetails d, double largura, double altura) {
@@ -646,7 +1073,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     }
     for (final t in [
       _timerControles, _timerAviso, _timerNumero, _timerNumeroCanal,
-      _timerReconexao, _vigia, _timerProgresso, _timerProximo, _timerSono,
+      _timerReconexao, _vigia, _timerProgresso, _timerSono, _timerAindaAssistindo, _timerRipple,
     ]) {
       t?.cancel();
     }
@@ -675,7 +1102,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       wakelock: true,
       fill: Colors.black,
       subtitleViewConfiguration: SubtitleViewConfiguration(
-        style: AppText.sora(_isTv ? 30 : 22, peso: 600, cor: Colors.white).copyWith(
+        style: AppText.sora((_isTv ? 30 : 22) * _escalaLegenda, peso: 600, cor: Colors.white).copyWith(
           backgroundColor: const Color(0x99000000),
         ),
       ),
@@ -710,11 +1137,16 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           child: LayoutBuilder(
             builder: (context, c) => GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () => _controles ? _esconderControles() : _mostrarControles(),
-              onDoubleTapDown: _isTv ? null : (d) => _toqueDuplo(d, c.maxWidth),
-              onDoubleTap: _isTv ? null : () {},
-              onVerticalDragUpdate: _isTv ? null : (d) => _arrastoVertical(d, c.maxWidth, c.maxHeight),
-              onVerticalDragEnd: _isTv
+              onTap: _bloqueado || _modoPos || _aindaAssistindo
+                  ? null
+                  : () {
+                      _interagiu();
+                      _controles ? _esconderControles() : _mostrarControles();
+                    },
+              onDoubleTapDown: _isTv || _bloqueado ? null : (d) => _toqueDuplo(d, c.maxWidth),
+              onDoubleTap: _isTv || _bloqueado ? null : () {},
+              onVerticalDragUpdate: _isTv || _bloqueado ? null : (d) => _arrastoVertical(d, c.maxWidth, c.maxHeight),
+              onVerticalDragEnd: _isTv || _bloqueado
                   ? null
                   : (_) => Future.delayed(const Duration(milliseconds: 700), () {
                       if (mounted) setState(() => _gestoTexto = null);
@@ -722,9 +1154,22 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  _videoComProporcao(),
-                  if (_carregando && _erroFinal == null)
-                    const Center(child: CircularProgressIndicator()),
+                  if (_modoPos)
+                    const DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: RadialGradient(
+                          center: Alignment(-0.6, -0.4),
+                          radius: 1.1,
+                          colors: [Color(0x2E8B5CF6), Color(0xEB05040A)],
+                        ),
+                      ),
+                    ),
+                  _videoNaJanela(c),
+                  if (_erroFinal == null && _carregandoTitulo && !_modoPos)
+                    CarregandoTitulo(titulo: _item.aoVivo ? _item.titulo : _tituloEpisodioCarregando())
+                  else if (_carregando && _erroFinal == null && !_modoPos)
+                    const CarregandoTitulo(),
+                  if (_rippleEsquerda != null) RippleSalto(esquerda: _rippleEsquerda!, segundos: _rippleSeg),
                   if (_aviso != null || _gestoTexto != null)
                     Center(child: _Balao(texto: _gestoTexto ?? _aviso!)),
                   if (_numeroDigitado.isNotEmpty)
@@ -739,19 +1184,29 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                       ),
                     ),
                   AnimatedOpacity(
-                    opacity: _controles ? 1 : 0,
+                    opacity: _controles && !_bloqueado && !_modoPos ? 1 : 0,
                     duration: const Duration(milliseconds: 200),
                     child: IgnorePointer(
-                      ignoring: !_controles,
-                      child: ExcludeFocus(excluding: !_controles, child: _controlesWidget(destaque)),
+                      ignoring: !_controles || _bloqueado || _modoPos,
+                      child: ExcludeFocus(
+                        excluding: !_controles || _bloqueado || _modoPos,
+                        child: _controlesWidget(destaque),
+                      ),
                     ),
                   ),
                   if (_painelCanais) _painelCanaisWidget(destaque),
-                  if (_contagemProximo != null) _cartaoProximo(destaque),
+                  ..._camadasVod(c),
                   if (_erroFinal != null)
                     Container(
                       color: Colors.black87,
                       child: EstadoMensagem.erro(_erroFinal!, onTentarNovamente: _tentarNovamente),
+                    ),
+                  if (_bloqueado)
+                    CamadaBloqueio(
+                      onDesbloquear: () {
+                        setState(() => _bloqueado = false);
+                        _mostrarControles();
+                      },
                     ),
                 ],
               ),
@@ -762,12 +1217,111 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     );
   }
 
+  String _tituloEpisodioCarregando() =>
+      _ehSerie ? '${_item.titulo} · ${_tituloEpisodio(_item)}' : _item.titulo;
+
+  /// Vídeo em tela cheia ou, no fim do filme/série, numa janela pequena.
+  Widget _videoNaJanela(BoxConstraints c) {
+    final janela = _modoPos;
+    final larg = c.maxWidth * 0.36;
+    return AnimatedPositioned(
+      duration: const Duration(milliseconds: 600),
+      curve: const Cubic(0.2, 0.8, 0.2, 1),
+      left: janela ? (_isTv ? 34 : 16) : 0,
+      top: janela ? (_isTv ? 46 : 24) : 0,
+      width: janela ? larg : c.maxWidth,
+      height: janela ? larg * 9 / 16 : c.maxHeight,
+      child: GestureDetector(
+        onTap: janela ? _assistirCreditos : null,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 600),
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: Colors.black,
+            borderRadius: BorderRadius.circular(janela ? 14 : 0),
+            boxShadow: janela ? const [BoxShadow(color: Color(0x99000000), blurRadius: 60, offset: Offset(0, 20))] : null,
+          ),
+          child: _videoComProporcao(),
+        ),
+      ),
+    );
+  }
+
+  /// Pular abertura, cartão de próximo episódio, pós-vídeo e "Ainda está assistindo?".
+  List<Widget> _camadasVod(BoxConstraints c) {
+    if (_item.aoVivo) return const [];
+    final w = <Widget>[];
+    final seg = _segmentoPular;
+    if (seg != null && !_bloqueado && !_aindaAssistindo) {
+      w.add(Positioned(
+        right: _isTv ? 34 : 16,
+        bottom: _controles ? (_isTv ? 150 : 120) : (_isTv ? 60 : 40),
+        child: BotaoPularAbertura(
+          key: ValueKey('pular-${seg.$1}-$_indice'),
+          rotulo: seg.$1,
+          focar: _isTv && !_painelCanais,
+          onTap: () => _pular(seg),
+        ),
+      ));
+    }
+    final n = _proximoIndice;
+    if (_fimMostrado && !_modoPos && !_assistindoCreditos && !_aindaAssistindo && n != null && !_bloqueado) {
+      final prox = widget.pedido.fila[n];
+      w.add(Positioned(
+        right: _isTv ? 34 : 12,
+        left: _isTv ? null : 12,
+        bottom: _isTv ? 120 : 24,
+        child: Align(
+          alignment: Alignment.bottomRight,
+          child: CartaoProximoEpisodio(
+            key: ValueKey('prox-$_indice'),
+            compacto: !_isTv,
+            titulo: _tituloEpisodio(prox),
+            sinopse: prox.extra['sinopse']?.toString(),
+            capa: prox.capa,
+            contagem: _pv.autoProximo ? _pv.contagem : null,
+            onProximo: (auto) => _iniciarProximo(auto: auto),
+            onAssistirCreditos: _assistirCreditos,
+          ),
+        ),
+      ));
+    }
+    if (_modoPos) {
+      final esquerda = (_isTv ? 34.0 : 16.0) + c.maxWidth * 0.36 + (_isTv ? 36 : 20);
+      w.add(Positioned(
+        left: esquerda,
+        right: _isTv ? 34 : 16,
+        top: _isTv ? 46 : 20,
+        bottom: 12,
+        child: SingleChildScrollView(
+          child: PainelPosVideo(
+            chamada: _ehSerie ? 'Você terminou ${_item.titulo}' : 'A seguir',
+            sugestoes: _sugestoes,
+            onSugestao: _abrirSugestao,
+            onAssistirCreditos: _assistirCreditos,
+            onVoltar: _sair,
+          ),
+        ),
+      ));
+    }
+    if (_aindaAssistindo) {
+      w.add(Positioned.fill(
+        child: CamadaAindaAssistindo(
+          serie: _item.titulo,
+          episodios: _contador.automaticos,
+          onContinuar: _continuarAssistindo,
+          onVoltar: () => Navigator.of(context).pop(),
+        ),
+      ));
+    }
+    return w;
+  }
+
   /// Controles no padrão do protótipo (Catálogo Virtual): topo com voltar
   /// redondo + título, botões redondos no centro, barra de progresso fina e
   /// botões em pílula embaixo.
   Widget _controlesWidget(Color destaque) {
     final vod = !_item.aoVivo;
-    final ehEpisodio = _item.tipo == TipoReproducao.episodio;
     final rotulos = _isTv; // no celular as pílulas mostram só o ícone
     final qualidade = _rotuloQualidade();
     return DecoratedBox(
@@ -797,7 +1351,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                       tamanho: 42,
                       tamanhoIcone: 20,
                       borda: true,
-                      onTap: () => Navigator.of(context).pop(),
+                      onTap: _sair,
                     ),
                     const SizedBox(width: 16),
                     Expanded(
@@ -849,6 +1403,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                       icone: _tocando ? Icons.pause_rounded : Icons.play_arrow_rounded,
                       dica: _tocando ? 'Pausar' : 'Reproduzir',
                       onTap: () {
+                        _interagiu();
                         _player.playOrPause();
                         _mostrarControles();
                       },
@@ -879,95 +1434,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                   children: [
                     if (vod) _barraProgresso(destaque) else _barraAoVivo(destaque),
                     const SizedBox(height: 16),
-                    FocusTraversalGroup(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Expanded(
-                            child: Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                _BotaoPilula(
-                                  icone: Icons.graphic_eq_rounded,
-                                  rotulo: 'Áudio · ${_rotuloAudio()}',
-                                  mostrarRotulo: rotulos,
-                                  destaque: destaque,
-                                  onTap: _abrirOpcoes,
-                                ),
-                                _BotaoPilula(
-                                  icone: Icons.closed_caption_outlined,
-                                  rotulo: 'Legendas',
-                                  mostrarRotulo: rotulos,
-                                  destaque: destaque,
-                                  onTap: _abrirOpcoes,
-                                ),
-                                _BotaoPilula(
-                                  icone: Icons.hd_outlined,
-                                  rotulo: qualidade ?? 'Qualidade',
-                                  mostrarRotulo: rotulos,
-                                  destaque: destaque,
-                                  onTap: _abrirOpcoes,
-                                ),
-                                if (_item.aoVivo && widget.pedido.fila.length > 1)
-                                  _BotaoPilula(
-                                    icone: Icons.format_list_bulleted_rounded,
-                                    rotulo: 'Canais',
-                                    mostrarRotulo: rotulos,
-                                    destaque: destaque,
-                                    onTap: _abrirPainelCanais,
-                                  ),
-                                if (ehEpisodio)
-                                  _BotaoPilula(
-                                    icone: Icons.video_library_outlined,
-                                    rotulo: 'Episódios',
-                                    mostrarRotulo: rotulos,
-                                    destaque: destaque,
-                                    onTap: () => Navigator.of(context).pop(),
-                                  ),
-                                if (ehEpisodio && _indice + 1 < widget.pedido.fila.length)
-                                  _BotaoPilula(
-                                    icone: Icons.skip_next_rounded,
-                                    rotulo: 'Próximo episódio',
-                                    mostrarRotulo: rotulos,
-                                    destaque: destaque,
-                                    onTap: () => _irPara(_indice + 1),
-                                  ),
-                                if (vod)
-                                  _BotaoPilula(
-                                    icone: Icons.speed_rounded,
-                                    rotulo: 'Velocidade · ${_rotuloVelocidade()}',
-                                    mostrarRotulo: rotulos,
-                                    destaque: destaque,
-                                    onTap: _trocarVelocidade,
-                                  ),
-                                _BotaoPilula(
-                                  icone: Icons.aspect_ratio_rounded,
-                                  rotulo: _proporcao.rotulo,
-                                  mostrarRotulo: rotulos,
-                                  destaque: destaque,
-                                  onTap: () {
-                                    final v = Proporcao.values;
-                                    setState(() => _proporcao = v[(v.indexOf(_proporcao) + 1) % v.length]);
-                                    _mostrarAviso(_proporcao.rotulo);
-                                    _mostrarControles();
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          _BotaoPilula(
-                            icone: Icons.bedtime_outlined,
-                            rotulo: _sonoMinutos == null ? 'Timer' : 'Timer · $_sonoMinutos min',
-                            mostrarRotulo: rotulos || _sonoMinutos != null,
-                            destaque: destaque,
-                            ativo: _sonoMinutos != null,
-                            onTap: _trocarTimer,
-                          ),
-                        ],
-                      ),
-                    ),
+                    _barraBotoes(destaque, rotulos, qualidade),
                   ],
                 ),
               ),
@@ -994,15 +1461,61 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     return 'SD';
   }
 
-  String _rotuloAudio() {
-    final a = _faixaAtual.audio;
-    final l = (a.language ?? a.title ?? '').trim();
-    if (l.isEmpty || a.id == 'auto' || a.id == 'no') return 'Auto';
-    return l.length > 12 ? l.substring(0, 12).toUpperCase() : l.toUpperCase();
+  /// Botões embaixo, com rótulo (no celular só o ícone).
+  Widget _barraBotoes(Color destaque, bool rotulos, String? qualidade) {
+    final vod = !_item.aoVivo;
+    final n = _proximoIndice;
+    _BotaoPilula pil(IconData i, String r, VoidCallback f, {bool ativo = false, bool sempreRotulo = false}) =>
+        _BotaoPilula(icone: i, rotulo: r, mostrarRotulo: rotulos || sempreRotulo, destaque: destaque, ativo: ativo, onTap: f);
+    return FocusTraversalGroup(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                pil(Icons.subtitles_outlined, 'Áudio e legendas', _abrirOpcoes),
+                if (qualidade != null) pil(Icons.hd_outlined, qualidade, _abrirOpcoes),
+                if (_item.aoVivo && widget.pedido.fila.length > 1)
+                  pil(Icons.format_list_bulleted_rounded, 'Canais', _abrirPainelCanais),
+                if (_ehSerie) pil(Icons.video_library_outlined, 'Episódios', _abrirEpisodios),
+                if (vod) pil(Icons.speed_rounded, 'Velocidade · ${_rotuloVelocidade()}', _escolherVelocidade),
+                pil(Icons.aspect_ratio_rounded, _proporcao.rotulo, () {
+                  _interagiu();
+                  final v = Proporcao.values;
+                  setState(() => _proporcao = v[(v.indexOf(_proporcao) + 1) % v.length]);
+                  _mostrarAviso(_proporcao.rotulo);
+                  _mostrarControles();
+                }),
+                if (!_isTv)
+                  pil(Icons.lock_outline_rounded, 'Bloquear', () {
+                    _timerControles?.cancel();
+                    setState(() {
+                      _bloqueado = true;
+                      _controles = false;
+                    });
+                  }),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Wrap(
+            spacing: 8,
+            children: [
+              if (n != null) pil(Icons.skip_next_rounded, 'Próximo ep.', _proximoManual, sempreRotulo: true),
+              pil(Icons.bedtime_outlined, _rotuloTimer(), _trocarTimer,
+                  ativo: _sonoMinutos != null || _sonoFimEpisodio, sempreRotulo: _sonoMinutos != null || _sonoFimEpisodio),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 
-  // Velocidade (filmes e séries) -----------------------------------------
-  static const _velocidades = [1.0, 1.25, 1.5, 2.0, 0.75];
+  // Velocidade (vale só para o título atual) ------------------------------------
+  static const _velocidades = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
   double _velocidade = 1.0;
 
   String _rotuloVelocidade() {
@@ -1010,30 +1523,86 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     return v == v.roundToDouble() ? '${v.toInt()}x' : '${v}x';
   }
 
-  void _trocarVelocidade() {
-    final i = _velocidades.indexOf(_velocidade);
-    setState(() => _velocidade = _velocidades[(i + 1) % _velocidades.length]);
-    _player.setRate(_velocidade);
-    _mostrarAviso('Velocidade ${_rotuloVelocidade()}');
-    _mostrarControles();
+  Future<void> _escolherVelocidade() async {
+    _interagiu();
+    _timerControles?.cancel();
+    final escolha = await showModalBottomSheet<double>(
+      context: context,
+      backgroundColor: AppColors.bgElevado,
+      constraints: const BoxConstraints(maxWidth: 560),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Velocidade', style: AppText.sora(15, peso: 700, cor: AppColors.tx)),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final v in _velocidades)
+                    ChoiceChip(
+                      autofocus: v == _velocidade,
+                      label: Text(v == v.roundToDouble() ? '${v.toInt()}x' : '${v}x'),
+                      selected: v == _velocidade,
+                      onSelected: (_) => Navigator.pop(ctx, v),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (escolha != null && mounted) {
+      setState(() => _velocidade = escolha);
+      await _player.setRate(escolha);
+      _mostrarAviso('Velocidade ${_rotuloVelocidade()}');
+    }
+    if (mounted) _mostrarControles();
   }
 
-  // Timer para dormir -----------------------------------------------------
-  static const _opcoesSono = [30, 60, 90];
+  // Timer para dormir: 15/30/60 min ou fim do episódio -------------------------------
+  static const _opcoesSono = [15, 30, 60];
   int? _sonoMinutos;
   Timer? _timerSono;
 
+  String _rotuloTimer() {
+    if (_sonoFimEpisodio) return 'Timer · fim do ${_ehSerie ? 'episódio' : 'filme'}';
+    if (_sonoMinutos != null) return 'Timer · $_sonoMinutos min';
+    return 'Timer';
+  }
+
   void _trocarTimer() {
+    _interagiu();
+    _timerSono?.cancel();
+    final vod = !_item.aoVivo;
+    if (_sonoFimEpisodio) {
+      setState(() => _sonoFimEpisodio = false);
+      _mostrarAviso('Timer desligado');
+      _mostrarControles();
+      return;
+    }
     final atual = _sonoMinutos;
     int? prox;
+    var fim = false;
     if (atual == null) {
       prox = _opcoesSono.first;
     } else {
       final i = _opcoesSono.indexOf(atual);
-      prox = i + 1 < _opcoesSono.length ? _opcoesSono[i + 1] : null;
+      if (i + 1 < _opcoesSono.length) {
+        prox = _opcoesSono[i + 1];
+      } else {
+        fim = vod;
+      }
     }
-    _timerSono?.cancel();
-    setState(() => _sonoMinutos = prox);
+    setState(() {
+      _sonoMinutos = prox;
+      _sonoFimEpisodio = fim;
+    });
     if (prox != null) {
       _timerSono = Timer(Duration(minutes: prox), () {
         if (!mounted) return;
@@ -1041,6 +1610,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         Navigator.of(context).maybePop();
       });
       _mostrarAviso('O player fecha em $prox min');
+    } else if (fim) {
+      _mostrarAviso('O player fecha no fim do ${_ehSerie ? 'episódio' : 'filme'}');
     } else {
       _mostrarAviso('Timer desligado');
     }
@@ -1097,14 +1668,20 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
               onSeek: total == 0
                   ? null
                   : (v) {
-                      _player.seek(Duration(milliseconds: (v * total).round()));
+                      final alvo = Duration(milliseconds: (v * total).round());
+                      _registrarSalto(_posicao, alvo);
+                      _player.seek(alvo);
+                      _mostrarAviso(formatarDuracao(alvo));
                       _mostrarControles();
                     },
             ),
           ),
         ),
         const SizedBox(width: 14),
-        Text(formatarDuracao(_duracao), style: estilo),
+        Text(
+          _duracao == Duration.zero ? '--:--' : '-${formatarDuracao(_duracao - _posicao < Duration.zero ? Duration.zero : _duracao - _posicao)}',
+          style: estilo,
+        ),
       ],
     );
   }
@@ -1166,42 +1743,6 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     );
   }
 
-  Widget _cartaoProximo(Color destaque) {
-    final prox = widget.pedido.fila[_indice + 1];
-    return Positioned(
-      right: 40,
-      bottom: 40,
-      child: Container(
-        width: 380,
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          color: AppColors.bgElevado,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: destaque, width: 2),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('Próximo episódio em ${_contagemProximo}s', style: AppText.sora(13, peso: 700, cor: destaque)),
-            const SizedBox(height: 6),
-            Text(prox.subtitulo ?? prox.titulo, style: AppText.sora(16, peso: 600, cor: Colors.white)),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                FilledButton(autofocus: true, onPressed: () => _irPara(_indice + 1), child: const Text('Assistir agora')),
-                const SizedBox(width: 10),
-                TextButton(onPressed: () {
-                  _cancelarProximo();
-                  Navigator.of(context).maybePop();
-                }, child: const Text('Cancelar')),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 /// Botão redondo do centro do player (58 px; o de play, 84 px).
@@ -1486,6 +2027,8 @@ class _PainelOpcoes extends StatefulWidget {
     required this.onLegenda,
     required this.onVideo,
     required this.onProporcao,
+    required this.escalaLegenda,
+    required this.onEscalaLegenda,
   });
 
   final Tracks faixas;
@@ -1495,6 +2038,8 @@ class _PainelOpcoes extends StatefulWidget {
   final Future<void> Function(SubtitleTrack) onLegenda;
   final Future<void> Function(VideoTrack) onVideo;
   final ValueChanged<Proporcao> onProporcao;
+  final double escalaLegenda;
+  final ValueChanged<double> onEscalaLegenda;
 
   @override
   State<_PainelOpcoes> createState() => _PainelOpcoesState();
@@ -1503,6 +2048,7 @@ class _PainelOpcoes extends StatefulWidget {
 class _PainelOpcoesState extends State<_PainelOpcoes> {
   late Track _atual = widget.atual;
   late Proporcao _prop = widget.proporcao;
+  late double _escala = widget.escalaLegenda;
 
   String _rotulo(String id, String? titulo, String? idioma, {String? extra}) {
     final partes = [
@@ -1536,6 +2082,8 @@ class _PainelOpcoesState extends State<_PainelOpcoes> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
+              Text('Áudio e legendas', style: AppText.unbounded(16, peso: 700, cor: AppColors.tx)),
+              const SizedBox(height: 14),
               Text('Áudio', style: AppText.sora(15, peso: 700, cor: AppColors.tx)),
               const SizedBox(height: 10),
               Wrap(children: [
@@ -1563,6 +2111,16 @@ class _PainelOpcoesState extends State<_PainelOpcoes> {
                   _opcao(_rotulo(s.id, s.title, s.language), _atual.subtitle.id == s.id, () {
                     widget.onLegenda(s);
                     setState(() => _atual = _atual.copyWith(subtitle: s));
+                  }),
+              ]),
+              const SizedBox(height: 16),
+              Text('Tamanho da legenda', style: AppText.sora(15, peso: 700, cor: AppColors.tx)),
+              const SizedBox(height: 10),
+              Wrap(children: [
+                for (final (rotulo, v) in const [('Pequena', 0.8), ('Média', 1.0), ('Grande', 1.3), ('Muito grande', 1.6)])
+                  _opcao(rotulo, _escala == v, () {
+                    widget.onEscalaLegenda(v);
+                    setState(() => _escala = v);
                   }),
               ]),
               if (videos.length > 1) ...[

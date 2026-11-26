@@ -15,6 +15,7 @@ import '../conteudo/providers.dart';
 import '../filmes/filme_detalhe_screen.dart';
 import '../listas/listas_controller.dart';
 import '../player/abrir_player.dart';
+import '../player/logica_vod.dart';
 
 class DadosSerie {
   const DadosSerie(this.serie, this.detalhe, this.progressos, this.favorito);
@@ -90,17 +91,22 @@ class _Conteudo extends ConsumerStatefulWidget {
 class _ConteudoState extends ConsumerState<_Conteudo> {
   int? _temporada;
 
-  /// Episódio para "Continuar": o último assistido não concluído, ou o seguinte.
+  /// Episódio do botão principal: o último assistido não concluído ("Continuar"),
+  /// ou o próximo não assistido depois do último concluído ("Assistir").
   (int, EpisodioItem)? _proximoParaAssistir(List<EpisodioItem> todos) {
+    if (todos.isEmpty) return null;
     final p = widget.dados.progressos;
     ProgressoRow? ultimo;
     for (final x in p.values) {
       if (ultimo == null || x.atualizadoEm > ultimo.atualizadoEm) ultimo = x;
     }
-    if (ultimo == null) return todos.isEmpty ? null : (0, todos.first);
+    if (ultimo == null) return (0, todos.first);
     final i = todos.indexWhere((e) => 'ep:${e.id}' == ultimo!.chave);
     if (i < 0) return (0, todos.first);
-    if (ultimo.concluido && i + 1 < todos.length) return (i + 1, todos[i + 1]);
+    if (ultimo.concluido) {
+      final n = indiceProximoEpisodio([for (final e in todos) (temporada: e.temporada, numero: e.numero)], i);
+      return n == null ? (i, todos[i]) : (n, todos[n]);
+    }
     return (i, todos[i]);
   }
 
@@ -108,7 +114,7 @@ class _ConteudoState extends ConsumerState<_Conteudo> {
     final s = widget.dados.serie;
     if (!await liberarConteudo(context, ref, tipo: TipoConteudo.serie, categoriaId: s.categoriaId)) return;
     if (!mounted) return;
-    await abrirEpisodios(context, ref, episodios: todos, indice: indice, serieNome: s.nome, capaSerie: s.capa);
+    await abrirEpisodios(context, ref, episodios: todos, indice: indice, serieNome: s.nome, capaSerie: s.capa, categoriaId: s.categoriaId);
     ref.invalidate(dadosSerieProvider(s.extId));
   }
 
@@ -124,7 +130,8 @@ class _ConteudoState extends ConsumerState<_Conteudo> {
     _temporada ??= proximo?.$2.temporada ?? (temporadas.isEmpty ? null : temporadas.first);
     final episodios = porTemporada[_temporada] ?? const <EpisodioItem>[];
     final destaque = Theme.of(context).colorScheme.primary;
-    final temProgresso = widget.dados.progressos.isNotEmpty;
+    final progProximo = proximo == null ? null : widget.dados.progressos['ep:${proximo.$2.id}'];
+    final temProgresso = progProximo != null && !progProximo.concluido && progProximo.posicaoMs > 0;
 
     return Stack(
       fit: StackFit.expand,
@@ -171,8 +178,8 @@ class _ConteudoState extends ConsumerState<_Conteudo> {
                             onPressed: () => _tocar(todos, proximo.$1),
                             icon: const Icon(Icons.play_arrow_rounded),
                             label: Text(temProgresso
-                                ? 'Continuar T${proximo.$2.temporada} E${proximo.$2.numero}'
-                                : 'Assistir T${proximo.$2.temporada} E${proximo.$2.numero}'),
+                                ? 'Continuar T${proximo.$2.temporada}:E${proximo.$2.numero}'
+                                : 'Assistir T${proximo.$2.temporada}:E${proximo.$2.numero}'),
                           ),
                         OutlinedButton.icon(
                           onPressed: () async {
@@ -258,7 +265,7 @@ class _ConteudoState extends ConsumerState<_Conteudo> {
                                       fit: StackFit.expand,
                                       children: [
                                         ImagemRede(url: e.capa ?? s.capa, nome: 'E${e.numero}', larguraCache: 380),
-                                        if (prog != null)
+                                        if (prog != null && (prog.posicaoMs > 0 || prog.concluido))
                                           Positioned(
                                             left: 0,
                                             right: 0,

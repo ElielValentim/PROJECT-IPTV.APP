@@ -14,6 +14,7 @@ import '../../data/local/listas_store.dart';
 import '../conteudo/providers.dart';
 import '../listas/listas_controller.dart';
 import '../player/abrir_player.dart';
+import '../player/logica_vod.dart';
 
 class DadosFilme {
   const DadosFilme(this.filme, this.detalhe, this.progresso, this.favorito);
@@ -87,7 +88,13 @@ class _Conteudo extends ConsumerWidget {
     final f = dados.filme;
     final d = dados.detalhe;
     final p = dados.progresso;
-    final continuar = p != null && !p.concluido && p.posicaoMs > 30000;
+    final continuar = p != null &&
+        !p.concluido &&
+        RegrasProgresso.perguntarRetomar(
+          Duration(milliseconds: p.posicaoMs),
+          Duration(milliseconds: p.duracaoMs),
+          InicioCreditos.calcular(duracao: Duration(milliseconds: p.duracaoMs), serie: false),
+        );
     final ano = d?.ano ?? f.ano;
     final nota = d?.nota ?? f.nota;
 

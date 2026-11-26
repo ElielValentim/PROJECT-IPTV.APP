@@ -94,11 +94,12 @@ Future<void> abrirEpisodios(
   required int indice,
   required String serieNome,
   String? capaSerie,
+  String? categoriaId,
 }) async {
   final f = fabricaAtual(ref);
   final lista = ref.read(listaAtivaProvider);
   if (f == null || lista == null || episodios.isEmpty) return;
-  final itens = [for (final e in episodios) f.episodio(e, serieNome: serieNome, capaSerie: capaSerie)];
+  final itens = [for (final e in episodios) f.episodio(e, serieNome: serieNome, capaSerie: capaSerie, categoriaId: categoriaId)];
   if (!context.mounted) return;
   await _abrirPlayer(context, ref, PedidoReproducao(listaId: lista.id, fila: itens, indice: indice));
 }
@@ -160,5 +161,5 @@ Future<void> continuarProgresso(BuildContext context, WidgetRef ref, ProgressoRo
     await context.push('${Rotas.serie}/${Uri.encodeComponent(serieId)}');
     return;
   }
-  await abrirEpisodios(context, ref, episodios: eps, indice: i, serieNome: s.nome, capaSerie: s.capa);
+  await abrirEpisodios(context, ref, episodios: eps, indice: i, serieNome: s.nome, capaSerie: s.capa, categoriaId: s.categoriaId);
 }

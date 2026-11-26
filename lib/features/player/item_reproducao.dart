@@ -142,15 +142,15 @@ class FabricaReproducao {
     capa: f.capa,
     url: _x?.urlFilme(f.extId, extensao ?? f.extensao) ?? f.url ?? '',
     userAgent: _ua,
-    extra: {'ext': extensao ?? f.extensao},
+    extra: {'ext': extensao ?? f.extensao, 'categoriaId': f.categoriaId},
   );
 
-  ItemReproducao episodio(EpisodioItem e, {required String serieNome, String? capaSerie}) =>
+  ItemReproducao episodio(EpisodioItem e, {required String serieNome, String? capaSerie, String? categoriaId}) =>
       ItemReproducao(
         tipo: TipoReproducao.episodio,
         id: e.id,
         titulo: serieNome,
-        subtitulo: 'T${e.temporada} E${e.numero} • ${e.titulo}',
+        subtitulo: 'T${e.temporada}:E${e.numero} · ${e.titulo}',
         capa: e.capa ?? capaSerie,
         url: _x?.urlEpisodio(e.id, e.extensao) ?? e.url ?? '',
         userAgent: _ua,
@@ -160,6 +160,10 @@ class FabricaReproducao {
           'temporada': e.temporada,
           'numero': e.numero,
           'capaSerie': capaSerie,
+          'episodioTitulo': e.titulo,
+          'sinopse': ?e.sinopse,
+          'duracaoSeg': ?e.duracaoSeg,
+          'categoriaId': ?categoriaId,
         },
       );
 }
