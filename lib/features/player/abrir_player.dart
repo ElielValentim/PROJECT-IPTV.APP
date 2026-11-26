@@ -12,6 +12,15 @@ import '../conteudo/providers.dart';
 import '../listas/listas_controller.dart';
 import 'item_reproducao.dart';
 
+/// Último pedido enviado ao player. A rota usa isto se o `extra` se perder
+/// (ex.: tela recriada pelo sistema), em vez de abrir uma tela vazia.
+final ultimoPedidoProvider = StateProvider<PedidoReproducao?>((ref) => null);
+
+Future<void> _abrirPlayer(BuildContext context, WidgetRef ref, PedidoReproducao pedido) async {
+  ref.read(ultimoPedidoProvider.notifier).state = pedido;
+  await context.push(Rotas.player, extra: pedido);
+}
+
 FabricaReproducao? fabricaAtual(WidgetRef ref) {
   final lista = ref.read(listaAtivaProvider);
   if (lista == null) return null;
@@ -35,9 +44,10 @@ Future<void> abrirCanal(
   final idx = itens.indexWhere((i) => i.id == canal.extId);
   final bloqueadas = await ref.read(categoriasBloqueadasProvider(TipoConteudo.aoVivo).future);
   if (!context.mounted) return;
-  await context.push(
-    Rotas.player,
-    extra: PedidoReproducao(
+  await _abrirPlayer(
+    context,
+    ref,
+    PedidoReproducao(
       listaId: lista.id,
       fila: itens,
       indice: idx < 0 ? 0 : idx,
@@ -59,7 +69,8 @@ Future<void> abrirFilme(BuildContext context, WidgetRef ref, FilmeRow filme, {St
     mostrarMensagem(context, 'Endereço do filme indisponível.', erro: true);
     return;
   }
-  await context.push(Rotas.player, extra: PedidoReproducao(listaId: lista.id, fila: [item]));
+  if (!context.mounted) return;
+  await _abrirPlayer(context, ref, PedidoReproducao(listaId: lista.id, fila: [item]));
 }
 
 Future<void> abrirEpisodios(
@@ -74,8 +85,6 @@ Future<void> abrirEpisodios(
   final lista = ref.read(listaAtivaProvider);
   if (f == null || lista == null || episodios.isEmpty) return;
   final itens = [for (final e in episodios) f.episodio(e, serieNome: serieNome, capaSerie: capaSerie)];
-  await context.push(
-    Rotas.player,
-    extra: PedidoReproducao(listaId: lista.id, fila: itens, indice: indice),
-  );
+  if (!context.mounted) return;
+  await _abrirPlayer(context, ref, PedidoReproducao(listaId: lista.id, fila: itens, indice: indice));
 }

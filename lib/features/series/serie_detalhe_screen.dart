@@ -181,8 +181,8 @@ class _ConteudoState extends ConsumerState<_Conteudo> {
                             await ref.read(catalogoRepositoryProvider).alternarFavorito(lista.id, 'serie', s.extId);
                             ref.invalidate(dadosSerieProvider(s.extId));
                           },
-                          icon: Icon(widget.dados.favorito ? Icons.star_rounded : Icons.star_border_rounded),
-                          label: Text(widget.dados.favorito ? 'Favorito' : 'Favoritar'),
+                          icon: Icon(widget.dados.favorito ? Icons.favorite_rounded : Icons.add_rounded),
+                          label: Text(widget.dados.favorito ? 'Na minha lista' : 'Minha lista'),
                         ),
                         if (det.trailer != null)
                           OutlinedButton.icon(

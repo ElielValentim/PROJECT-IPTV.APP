@@ -131,8 +131,8 @@ class _Conteudo extends ConsumerWidget {
                 await ref.read(catalogoRepositoryProvider).alternarFavorito(lista.id, 'filme', f.extId);
                 ref.invalidate(dadosFilmeProvider(f.extId));
               },
-              icon: Icon(dados.favorito ? Icons.star_rounded : Icons.star_border_rounded),
-              label: Text(dados.favorito ? 'Favorito' : 'Favoritar'),
+              icon: Icon(dados.favorito ? Icons.favorite_rounded : Icons.add_rounded),
+              label: Text(dados.favorito ? 'Na minha lista' : 'Minha lista'),
             ),
             if (d?.trailer != null)
               OutlinedButton.icon(

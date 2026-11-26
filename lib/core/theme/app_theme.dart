@@ -125,19 +125,21 @@ ThemeData construirTema(Color destaque) {
       ),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
     ),
+    // Botões no padrão do protótipo (.btn.pri / .btn): cantos 14, texto 14/600.
     filledButtonTheme: FilledButtonThemeData(
       style: ButtonStyle(
         backgroundColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.disabled)
-              ? AppColors.card
-              : destaque,
+          (s) => s.contains(WidgetState.disabled) ? AppColors.card : destaque,
         ),
         foregroundColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.disabled) ? AppColors.mu : Colors.black,
+          (s) => s.contains(WidgetState.disabled) ? AppColors.mu : Colors.white,
         ),
-        textStyle: WidgetStatePropertyAll(AppText.sora(15, peso: 700)),
+        iconColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.disabled) ? AppColors.mu : Colors.white,
+        ),
+        textStyle: WidgetStatePropertyAll(AppText.sora(14, peso: 600)),
         padding: const WidgetStatePropertyAll(
-          EdgeInsets.symmetric(horizontal: 22, vertical: 16),
+          EdgeInsets.symmetric(horizontal: 22, vertical: 14),
         ),
         shape: WidgetStatePropertyAll(
           RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -148,22 +150,23 @@ ThemeData construirTema(Color destaque) {
               : BorderSide.none,
         ),
         elevation: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.focused) ? 8 : 0,
+          (s) => s.contains(WidgetState.disabled) ? 0 : (s.contains(WidgetState.focused) ? 12 : 6),
         ),
-        shadowColor: WidgetStatePropertyAll(destaque),
+        shadowColor: WidgetStatePropertyAll(destaque.withValues(alpha: 0.45)),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: ButtonStyle(
         foregroundColor: const WidgetStatePropertyAll(AppColors.tx),
+        iconColor: const WidgetStatePropertyAll(AppColors.tx),
         backgroundColor: WidgetStateProperty.resolveWith(
           (s) => s.contains(WidgetState.focused)
-              ? destaque.withValues(alpha: 0.18)
-              : Colors.transparent,
+              ? destaque.withValues(alpha: 0.22)
+              : Colors.white.withValues(alpha: 0.10),
         ),
-        textStyle: WidgetStatePropertyAll(AppText.sora(15, peso: 600)),
+        textStyle: WidgetStatePropertyAll(AppText.sora(14, peso: 600)),
         padding: const WidgetStatePropertyAll(
-          EdgeInsets.symmetric(horizontal: 22, vertical: 16),
+          EdgeInsets.symmetric(horizontal: 22, vertical: 14),
         ),
         shape: WidgetStatePropertyAll(
           RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),

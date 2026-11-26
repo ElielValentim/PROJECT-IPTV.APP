@@ -22,6 +22,7 @@ import '../features/listas/adicionar_lista_screen.dart';
 import '../features/listas/listas_controller.dart';
 import '../features/listas/preparando_lista_screen.dart';
 import '../features/player/item_reproducao.dart';
+import '../features/player/abrir_player.dart';
 import '../features/player/player_screen.dart';
 import '../features/series/serie_detalhe_screen.dart';
 import '../features/shell/app_shell.dart';
@@ -128,11 +129,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: Rotas.player,
         pageBuilder: (_, s) {
-          final pedido = s.extra;
+          final extra = s.extra;
+          final pedido = extra is PedidoReproducao ? extra : ref.read(ultimoPedidoProvider);
           return paginaFade(
-            pedido is PedidoReproducao
-                ? PlayerScreen(pedido: pedido)
-                : const TelaEmConstrucao(titulo: 'Nada para reproduzir'),
+            pedido != null ? PlayerScreen(pedido: pedido) : const _PlayerSemPedido(),
             s,
           );
         },
@@ -168,3 +168,29 @@ CustomTransitionPage<void> paginaFade(Widget child, GoRouterState state) => Cust
   transitionDuration: const Duration(milliseconds: 180),
   transitionsBuilder: (_, a, _, c) => FadeTransition(opacity: a, child: c),
 );
+
+/// Sem nada para tocar: volta sozinho em vez de mostrar uma tela vazia.
+class _PlayerSemPedido extends StatefulWidget {
+  const _PlayerSemPedido();
+
+  @override
+  State<_PlayerSemPedido> createState() => _PlayerSemPedidoState();
+}
+
+class _PlayerSemPedidoState extends State<_PlayerSemPedido> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go(Rotas.inicio);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => const ColoredBox(color: Colors.black);
+}
