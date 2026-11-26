@@ -10,6 +10,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app.dart';
 import 'core/device/device_profile.dart';
+import 'core/device/orientacao.dart';
 import 'core/env.dart';
 import 'core/theme/app_colors.dart';
 import 'data/local/preferences.dart';
@@ -43,13 +44,8 @@ Future<void> main() async {
     }
   }
 
-  // TV sempre em paisagem; celular livre (o player força paisagem).
-  if (perfil.isTv) {
-    await SystemChrome.setPreferredOrientations([
-      DeviceOrientation.landscapeLeft,
-      DeviceOrientation.landscapeRight,
-    ]);
-  }
+  // TV: paisagem. Celular: vertical (o player força paisagem). Tablet: livre.
+  await Orientacao.iniciar(isTv: perfil.isTv);
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,

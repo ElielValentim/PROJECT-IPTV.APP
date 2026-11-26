@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -226,23 +224,8 @@ class InicioScreen extends ConsumerWidget {
     onTap: () => context.push('${Rotas.serie}/${Uri.encodeComponent(s.extId)}'),
   );
 
-  Future<void> _abrirProgresso(BuildContext context, WidgetRef ref, ProgressoRow p) async {
-    final lista = ref.read(listaAtivaProvider);
-    if (lista == null) return;
-    final id = p.chave.substring(p.chave.indexOf(':') + 1);
-    if (p.tipo == 'filme') {
-      context.push('${Rotas.filme}/${Uri.encodeComponent(id)}');
-    } else {
-      Map<String, dynamic> extra = {};
-      try {
-        extra = jsonDecode(p.extra ?? '{}') as Map<String, dynamic>;
-      } catch (_) {}
-      final serieId = extra['serieId']?.toString();
-      if (serieId != null) {
-        context.push('${Rotas.serie}/${Uri.encodeComponent(serieId)}');
-      }
-    }
-  }
+  Future<void> _abrirProgresso(BuildContext context, WidgetRef ref, ProgressoRow p) =>
+      continuarProgresso(context, ref, p);
 }
 
 class _BarraTopoCelular extends StatelessWidget {

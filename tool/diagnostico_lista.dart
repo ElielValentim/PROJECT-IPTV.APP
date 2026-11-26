@@ -15,6 +15,7 @@ import 'package:vnexus_tv/data/iptv/net/analise_resposta.dart';
 import 'package:vnexus_tv/data/iptv/net/http_lista.dart';
 import 'package:vnexus_tv/data/iptv/net/m3u_net.dart';
 import 'package:vnexus_tv/data/iptv/net/xtream_net.dart';
+import 'package:vnexus_tv/data/iptv/xtream_client.dart';
 
 const _versaoApp = '1.0.0';
 
@@ -92,6 +93,7 @@ Future<void> main(List<String> args) async {
         linha('- `$acao`: ❌ ${e.toString()}');
       }
     }
+    await _testarReproducao(http, r.sessao);
   } catch (e) {
     linha();
     linha('**Login falhou:** ${e.toString()}');
@@ -336,5 +338,80 @@ Future<String> _curl(Uri url, String ua) async {
     return _celula(saida.isEmpty ? 'falhou (código ${p.exitCode}) ${p.stderr}' : '$saida (saída ${p.exitCode})');
   } catch (e) {
     return 'curl indisponível';
+  }
+}
+
+
+/// Monta as URLs de reprodução de 1 filme e 1 episódio com o MESMO código do
+/// app (XtreamClient + FabricaReproducao usam estas funções) e confere se o
+/// servidor responde vídeo, com o mesmo User-Agent do login.
+Future<void> _testarReproducao(ClienteHttpLista http, SessaoXtream s) async {
+  linha();
+  linha('### URLs de reprodução (mesmo código do app)');
+  linha();
+  final x = XtreamClient(
+    XtreamCredenciais(servidor: s.base, usuario: s.usuario, senha: s.senha),
+    versaoApp: _versaoApp,
+    uaDetectado: s.userAgent,
+    baseDetectada: s.base,
+    http: http,
+  );
+  try {
+    final filmes = await x.filmes();
+    final f = filmes.first;
+    final det = await x.infoFilme(f.id);
+    final ext = det.extensao ?? f.extensao;
+    await _sondar(http, 'Filme "${f.nome}" (get_vod_streams=${f.extensao}, get_vod_info=${det.extensao})',
+        x.urlFilme(f.id, ext), s.userAgent);
+  } catch (e) {
+    linha('- Filme: ❌ $e');
+  }
+  try {
+    final series = await x.series();
+    for (final se in series.take(5)) {
+      final det = await x.infoSerie(se.id);
+      if (det.episodios.isEmpty) continue;
+      final ep = det.episodios.first;
+      await _sondar(http, 'Episódio "${se.nome}" T${ep.temporada}E${ep.numero} (get_series_info=${ep.extensao})',
+          x.urlEpisodio(ep.id, ep.extensao), s.userAgent);
+      break;
+    }
+  } catch (e) {
+    linha('- Episódio: ❌ $e');
+  }
+  try {
+    final canais = await x.canais();
+    await _sondar(http, 'Canal ao vivo "${canais.first.nome}" (.ts)', x.urlAoVivo(canais.first.id), s.userAgent);
+  } catch (e) {
+    linha('- Canal: ❌ $e');
+  }
+}
+
+Future<void> _sondar(ClienteHttpLista http, String rotulo, String url, String ua) async {
+  try {
+    final r = await http.get(
+      Uri.parse(url),
+      userAgent: ua,
+      cabecalhos: const {'Range': 'bytes=0-65535'},
+      timeoutResposta: const Duration(seconds: 30),
+      timeoutInatividade: const Duration(seconds: 20),
+      maxBytes: 64 * 1024,
+    );
+    final b = r.bytes;
+    String tipo = 'desconhecido';
+    if (b.length > 8 && String.fromCharCodes(b.sublist(4, 8)) == 'ftyp') tipo = 'MP4';
+    if (b.length > 4 && b[0] == 0x1A && b[1] == 0x45 && b[2] == 0xDF && b[3] == 0xA3) tipo = 'MKV/WebM';
+    if (b.isNotEmpty && b[0] == 0x47) tipo = 'MPEG-TS';
+    if (b.length > 4 && String.fromCharCodes(b.sublist(0, 4)) == 'RIFF') tipo = 'AVI';
+    final ok = (r.status == 200 || r.status == 206) && tipo != 'desconhecido';
+    final redir = r.redirecionamentos.isEmpty
+        ? ''
+        : ' • ${r.redirecionamentos.length} redirecionamento(s) → ${r.urlFinal.replace(query: '').host}';
+    linha('- ${ok ? '✅' : '❌'} $rotulo');
+    linha('  - URL: `$url`');
+    linha('  - HTTP ${r.status} • ${r.contentType} • ${b.length} bytes lidos • vídeo: $tipo$redir');
+  } on FalhaRede catch (e) {
+    linha('- ❌ $rotulo — ${e.tipo.name}: ${e.detalhe}');
+    linha('  - URL: `$url`');
   }
 }

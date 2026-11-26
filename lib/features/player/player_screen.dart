@@ -10,6 +10,7 @@ import 'package:volume_controller/volume_controller.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../../core/device/device_profile.dart';
+import '../../core/device/orientacao.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/tv/tv_keys.dart';
@@ -89,12 +90,16 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   double _volume = 0.5;
   double _brilho = 0.5;
 
-  bool get _isTv => ref.read(isTvProvider);
-  CatalogoRepository get _repo => ref.read(catalogoRepositoryProvider);
+  // Lidos uma vez: não se usa `ref` no dispose.
+  late final bool _isTv;
+  late final CatalogoRepository _repo;
+  bool _telaRestaurada = false;
 
   @override
   void initState() {
     super.initState();
+    _isTv = ref.read(isTvProvider);
+    _repo = ref.read(catalogoRepositoryProvider);
     final cfg = ref.read(settingsProvider);
     _proporcao = cfg.proporcao;
     _indice = widget.pedido.indice.clamp(0, widget.pedido.fila.length - 1);
@@ -120,11 +125,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   Future<void> _configurarTela() async {
     if (!_isTv) {
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-      await SystemChrome.setPreferredOrientations([
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]);
+      await Orientacao.player();
       try {
         VolumeController.instance.showSystemUI = false;
         _volume = await VolumeController.instance.getVolume();
@@ -133,10 +134,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     }
   }
 
+  /// Volta para a vertical e devolve as barras do sistema (qualquer saída:
+  /// Voltar, gesto, fim do vídeo, erro, timer).
   Future<void> _restaurarTela() async {
+    if (_telaRestaurada) return;
+    _telaRestaurada = true;
     if (!_isTv) {
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-      await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+      await Orientacao.navegacao();
       try {
         await ScreenBrightness.instance.resetApplicationScreenBrightness();
         VolumeController.instance.showSystemUI = true;
@@ -691,7 +695,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _voltar();
+        if (didPop) {
+          _restaurarTela();
+        } else {
+          _voltar();
+        }
       },
       child: Scaffold(
         backgroundColor: Colors.black,

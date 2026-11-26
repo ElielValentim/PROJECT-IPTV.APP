@@ -11,7 +11,7 @@ import '../features/ao_vivo/ao_vivo_screen.dart';
 import '../features/auth/cadastro_screen.dart';
 import '../features/auth/login_screen.dart';
 import '../features/busca/busca_screen.dart';
-import '../features/comum/tela_em_construcao.dart';
+import '../features/comum/tela_nao_encontrada.dart';
 import '../features/configuracoes/configuracoes_screen.dart';
 import '../features/filmes/filme_detalhe_screen.dart';
 import '../features/filmes/vod_screen.dart';
@@ -121,7 +121,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         pageBuilder: (_, s) {
           final secao = SecaoConfig.values.where((e) => e.name == s.pathParameters['secao']).firstOrNull;
           return paginaFade(
-            secao == null ? const TelaEmConstrucao(titulo: 'Seção não encontrada') : SecaoConfigScreen(secao: secao),
+            secao == null ? const TelaNaoEncontrada(titulo: 'Seção não encontrada') : SecaoConfigScreen(secao: secao),
             s,
           );
         },
@@ -157,7 +157,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         ],
       ),
     ],
-    errorBuilder: (_, _) => const TelaEmConstrucao(titulo: 'Página não encontrada'),
+    errorBuilder: (_, _) => const TelaNaoEncontrada(titulo: 'Página não encontrada'),
   );
 });
 
