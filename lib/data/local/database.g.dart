@@ -4050,7 +4050,7 @@ class $ProgressosTable extends Progressos
 class ProgressoRow extends DataClass implements Insertable<ProgressoRow> {
   final String listaId;
 
-  /// "filme:<id>" | "ep:<id>" | "canal:<id>"
+  /// `filme:ID` | `ep:ID` | `canal:ID`
   final String chave;
   final String tipo;
   final String titulo;
@@ -5504,6 +5504,378 @@ class SyncInfoCompanion extends UpdateCompanion<SyncRow> {
   }
 }
 
+class $MarcacoesTable extends Marcacoes
+    with TableInfo<$MarcacoesTable, MarcacaoRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $MarcacoesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _listaIdMeta = const VerificationMeta(
+    'listaId',
+  );
+  @override
+  late final GeneratedColumn<String> listaId = GeneratedColumn<String>(
+    'lista_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _chaveMeta = const VerificationMeta('chave');
+  @override
+  late final GeneratedColumn<String> chave = GeneratedColumn<String>(
+    'chave',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _tipoMeta = const VerificationMeta('tipo');
+  @override
+  late final GeneratedColumn<String> tipo = GeneratedColumn<String>(
+    'tipo',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _amostrasMeta = const VerificationMeta(
+    'amostras',
+  );
+  @override
+  late final GeneratedColumn<String> amostras = GeneratedColumn<String>(
+    'amostras',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _atualizadoEmMeta = const VerificationMeta(
+    'atualizadoEm',
+  );
+  @override
+  late final GeneratedColumn<int> atualizadoEm = GeneratedColumn<int>(
+    'atualizado_em',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    listaId,
+    chave,
+    tipo,
+    amostras,
+    atualizadoEm,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'marcacoes';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<MarcacaoRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('lista_id')) {
+      context.handle(
+        _listaIdMeta,
+        listaId.isAcceptableOrUnknown(data['lista_id']!, _listaIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_listaIdMeta);
+    }
+    if (data.containsKey('chave')) {
+      context.handle(
+        _chaveMeta,
+        chave.isAcceptableOrUnknown(data['chave']!, _chaveMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_chaveMeta);
+    }
+    if (data.containsKey('tipo')) {
+      context.handle(
+        _tipoMeta,
+        tipo.isAcceptableOrUnknown(data['tipo']!, _tipoMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_tipoMeta);
+    }
+    if (data.containsKey('amostras')) {
+      context.handle(
+        _amostrasMeta,
+        amostras.isAcceptableOrUnknown(data['amostras']!, _amostrasMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_amostrasMeta);
+    }
+    if (data.containsKey('atualizado_em')) {
+      context.handle(
+        _atualizadoEmMeta,
+        atualizadoEm.isAcceptableOrUnknown(
+          data['atualizado_em']!,
+          _atualizadoEmMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_atualizadoEmMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {listaId, chave, tipo};
+  @override
+  MarcacaoRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return MarcacaoRow(
+      listaId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}lista_id'],
+      )!,
+      chave: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}chave'],
+      )!,
+      tipo: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}tipo'],
+      )!,
+      amostras: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}amostras'],
+      )!,
+      atualizadoEm: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}atualizado_em'],
+      )!,
+    );
+  }
+
+  @override
+  $MarcacoesTable createAlias(String alias) {
+    return $MarcacoesTable(attachedDatabase, alias);
+  }
+}
+
+class MarcacaoRow extends DataClass implements Insertable<MarcacaoRow> {
+  final String listaId;
+
+  /// `serie:<id>` ou `filmes` (créditos dos filmes da lista).
+  final String chave;
+
+  /// abertura | resumo | creditos
+  final String tipo;
+  final String amostras;
+  final int atualizadoEm;
+  const MarcacaoRow({
+    required this.listaId,
+    required this.chave,
+    required this.tipo,
+    required this.amostras,
+    required this.atualizadoEm,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['lista_id'] = Variable<String>(listaId);
+    map['chave'] = Variable<String>(chave);
+    map['tipo'] = Variable<String>(tipo);
+    map['amostras'] = Variable<String>(amostras);
+    map['atualizado_em'] = Variable<int>(atualizadoEm);
+    return map;
+  }
+
+  MarcacoesCompanion toCompanion(bool nullToAbsent) {
+    return MarcacoesCompanion(
+      listaId: Value(listaId),
+      chave: Value(chave),
+      tipo: Value(tipo),
+      amostras: Value(amostras),
+      atualizadoEm: Value(atualizadoEm),
+    );
+  }
+
+  factory MarcacaoRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return MarcacaoRow(
+      listaId: serializer.fromJson<String>(json['listaId']),
+      chave: serializer.fromJson<String>(json['chave']),
+      tipo: serializer.fromJson<String>(json['tipo']),
+      amostras: serializer.fromJson<String>(json['amostras']),
+      atualizadoEm: serializer.fromJson<int>(json['atualizadoEm']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'listaId': serializer.toJson<String>(listaId),
+      'chave': serializer.toJson<String>(chave),
+      'tipo': serializer.toJson<String>(tipo),
+      'amostras': serializer.toJson<String>(amostras),
+      'atualizadoEm': serializer.toJson<int>(atualizadoEm),
+    };
+  }
+
+  MarcacaoRow copyWith({
+    String? listaId,
+    String? chave,
+    String? tipo,
+    String? amostras,
+    int? atualizadoEm,
+  }) => MarcacaoRow(
+    listaId: listaId ?? this.listaId,
+    chave: chave ?? this.chave,
+    tipo: tipo ?? this.tipo,
+    amostras: amostras ?? this.amostras,
+    atualizadoEm: atualizadoEm ?? this.atualizadoEm,
+  );
+  MarcacaoRow copyWithCompanion(MarcacoesCompanion data) {
+    return MarcacaoRow(
+      listaId: data.listaId.present ? data.listaId.value : this.listaId,
+      chave: data.chave.present ? data.chave.value : this.chave,
+      tipo: data.tipo.present ? data.tipo.value : this.tipo,
+      amostras: data.amostras.present ? data.amostras.value : this.amostras,
+      atualizadoEm: data.atualizadoEm.present
+          ? data.atualizadoEm.value
+          : this.atualizadoEm,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MarcacaoRow(')
+          ..write('listaId: $listaId, ')
+          ..write('chave: $chave, ')
+          ..write('tipo: $tipo, ')
+          ..write('amostras: $amostras, ')
+          ..write('atualizadoEm: $atualizadoEm')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(listaId, chave, tipo, amostras, atualizadoEm);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is MarcacaoRow &&
+          other.listaId == this.listaId &&
+          other.chave == this.chave &&
+          other.tipo == this.tipo &&
+          other.amostras == this.amostras &&
+          other.atualizadoEm == this.atualizadoEm);
+}
+
+class MarcacoesCompanion extends UpdateCompanion<MarcacaoRow> {
+  final Value<String> listaId;
+  final Value<String> chave;
+  final Value<String> tipo;
+  final Value<String> amostras;
+  final Value<int> atualizadoEm;
+  final Value<int> rowid;
+  const MarcacoesCompanion({
+    this.listaId = const Value.absent(),
+    this.chave = const Value.absent(),
+    this.tipo = const Value.absent(),
+    this.amostras = const Value.absent(),
+    this.atualizadoEm = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  MarcacoesCompanion.insert({
+    required String listaId,
+    required String chave,
+    required String tipo,
+    required String amostras,
+    required int atualizadoEm,
+    this.rowid = const Value.absent(),
+  }) : listaId = Value(listaId),
+       chave = Value(chave),
+       tipo = Value(tipo),
+       amostras = Value(amostras),
+       atualizadoEm = Value(atualizadoEm);
+  static Insertable<MarcacaoRow> custom({
+    Expression<String>? listaId,
+    Expression<String>? chave,
+    Expression<String>? tipo,
+    Expression<String>? amostras,
+    Expression<int>? atualizadoEm,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (listaId != null) 'lista_id': listaId,
+      if (chave != null) 'chave': chave,
+      if (tipo != null) 'tipo': tipo,
+      if (amostras != null) 'amostras': amostras,
+      if (atualizadoEm != null) 'atualizado_em': atualizadoEm,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  MarcacoesCompanion copyWith({
+    Value<String>? listaId,
+    Value<String>? chave,
+    Value<String>? tipo,
+    Value<String>? amostras,
+    Value<int>? atualizadoEm,
+    Value<int>? rowid,
+  }) {
+    return MarcacoesCompanion(
+      listaId: listaId ?? this.listaId,
+      chave: chave ?? this.chave,
+      tipo: tipo ?? this.tipo,
+      amostras: amostras ?? this.amostras,
+      atualizadoEm: atualizadoEm ?? this.atualizadoEm,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (listaId.present) {
+      map['lista_id'] = Variable<String>(listaId.value);
+    }
+    if (chave.present) {
+      map['chave'] = Variable<String>(chave.value);
+    }
+    if (tipo.present) {
+      map['tipo'] = Variable<String>(tipo.value);
+    }
+    if (amostras.present) {
+      map['amostras'] = Variable<String>(amostras.value);
+    }
+    if (atualizadoEm.present) {
+      map['atualizado_em'] = Variable<int>(atualizadoEm.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MarcacoesCompanion(')
+          ..write('listaId: $listaId, ')
+          ..write('chave: $chave, ')
+          ..write('tipo: $tipo, ')
+          ..write('amostras: $amostras, ')
+          ..write('atualizadoEm: $atualizadoEm, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -5517,6 +5889,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $FavoritosTable favoritos = $FavoritosTable(this);
   late final $CanaisRecentesTable canaisRecentes = $CanaisRecentesTable(this);
   late final $SyncInfoTable syncInfo = $SyncInfoTable(this);
+  late final $MarcacoesTable marcacoes = $MarcacoesTable(this);
   late final Index idxCategoriasListaTipo = Index(
     'idx_categorias_lista_tipo',
     'CREATE INDEX idx_categorias_lista_tipo ON categorias (lista_id, tipo)',
@@ -5600,6 +5973,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     favoritos,
     canaisRecentes,
     syncInfo,
+    marcacoes,
     idxCategoriasListaTipo,
     idxCanaisCategoria,
     idxCanaisNome,
@@ -8352,6 +8726,208 @@ typedef $$SyncInfoTableProcessedTableManager =
       SyncRow,
       PrefetchHooks Function()
     >;
+typedef $$MarcacoesTableCreateCompanionBuilder =
+    MarcacoesCompanion Function({
+      required String listaId,
+      required String chave,
+      required String tipo,
+      required String amostras,
+      required int atualizadoEm,
+      Value<int> rowid,
+    });
+typedef $$MarcacoesTableUpdateCompanionBuilder =
+    MarcacoesCompanion Function({
+      Value<String> listaId,
+      Value<String> chave,
+      Value<String> tipo,
+      Value<String> amostras,
+      Value<int> atualizadoEm,
+      Value<int> rowid,
+    });
+
+class $$MarcacoesTableFilterComposer
+    extends Composer<_$AppDatabase, $MarcacoesTable> {
+  $$MarcacoesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get listaId => $composableBuilder(
+    column: $table.listaId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get chave => $composableBuilder(
+    column: $table.chave,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get tipo => $composableBuilder(
+    column: $table.tipo,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get amostras => $composableBuilder(
+    column: $table.amostras,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get atualizadoEm => $composableBuilder(
+    column: $table.atualizadoEm,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$MarcacoesTableOrderingComposer
+    extends Composer<_$AppDatabase, $MarcacoesTable> {
+  $$MarcacoesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get listaId => $composableBuilder(
+    column: $table.listaId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get chave => $composableBuilder(
+    column: $table.chave,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get tipo => $composableBuilder(
+    column: $table.tipo,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get amostras => $composableBuilder(
+    column: $table.amostras,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get atualizadoEm => $composableBuilder(
+    column: $table.atualizadoEm,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$MarcacoesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $MarcacoesTable> {
+  $$MarcacoesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get listaId =>
+      $composableBuilder(column: $table.listaId, builder: (column) => column);
+
+  GeneratedColumn<String> get chave =>
+      $composableBuilder(column: $table.chave, builder: (column) => column);
+
+  GeneratedColumn<String> get tipo =>
+      $composableBuilder(column: $table.tipo, builder: (column) => column);
+
+  GeneratedColumn<String> get amostras =>
+      $composableBuilder(column: $table.amostras, builder: (column) => column);
+
+  GeneratedColumn<int> get atualizadoEm => $composableBuilder(
+    column: $table.atualizadoEm,
+    builder: (column) => column,
+  );
+}
+
+class $$MarcacoesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $MarcacoesTable,
+          MarcacaoRow,
+          $$MarcacoesTableFilterComposer,
+          $$MarcacoesTableOrderingComposer,
+          $$MarcacoesTableAnnotationComposer,
+          $$MarcacoesTableCreateCompanionBuilder,
+          $$MarcacoesTableUpdateCompanionBuilder,
+          (
+            MarcacaoRow,
+            BaseReferences<_$AppDatabase, $MarcacoesTable, MarcacaoRow>,
+          ),
+          MarcacaoRow,
+          PrefetchHooks Function()
+        > {
+  $$MarcacoesTableTableManager(_$AppDatabase db, $MarcacoesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$MarcacoesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$MarcacoesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$MarcacoesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> listaId = const Value.absent(),
+                Value<String> chave = const Value.absent(),
+                Value<String> tipo = const Value.absent(),
+                Value<String> amostras = const Value.absent(),
+                Value<int> atualizadoEm = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => MarcacoesCompanion(
+                listaId: listaId,
+                chave: chave,
+                tipo: tipo,
+                amostras: amostras,
+                atualizadoEm: atualizadoEm,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String listaId,
+                required String chave,
+                required String tipo,
+                required String amostras,
+                required int atualizadoEm,
+                Value<int> rowid = const Value.absent(),
+              }) => MarcacoesCompanion.insert(
+                listaId: listaId,
+                chave: chave,
+                tipo: tipo,
+                amostras: amostras,
+                atualizadoEm: atualizadoEm,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$MarcacoesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $MarcacoesTable,
+      MarcacaoRow,
+      $$MarcacoesTableFilterComposer,
+      $$MarcacoesTableOrderingComposer,
+      $$MarcacoesTableAnnotationComposer,
+      $$MarcacoesTableCreateCompanionBuilder,
+      $$MarcacoesTableUpdateCompanionBuilder,
+      (
+        MarcacaoRow,
+        BaseReferences<_$AppDatabase, $MarcacoesTable, MarcacaoRow>,
+      ),
+      MarcacaoRow,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -8376,4 +8952,6 @@ class $AppDatabaseManager {
       $$CanaisRecentesTableTableManager(_db, _db.canaisRecentes);
   $$SyncInfoTableTableManager get syncInfo =>
       $$SyncInfoTableTableManager(_db, _db.syncInfo);
+  $$MarcacoesTableTableManager get marcacoes =>
+      $$MarcacoesTableTableManager(_db, _db.marcacoes);
 }

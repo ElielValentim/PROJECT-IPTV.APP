@@ -180,6 +180,25 @@ class SyncInfo extends Table {
   Set<Column> get primaryKey => {listaId};
 }
 
+/// Marcações aprendidas com o usuário (abertura, resumo, créditos), por lista
+/// e série. `amostras` é JSON com as 3 últimas. Pronto para sincronizar no
+/// Supabase na Fase 2 (tabela `marcacoes_serie`).
+@DataClassName('MarcacaoRow')
+class Marcacoes extends Table {
+  TextColumn get listaId => text()();
+
+  /// `serie:<id>` ou `filmes` (créditos dos filmes da lista).
+  TextColumn get chave => text()();
+
+  /// abertura | resumo | creditos
+  TextColumn get tipo => text()();
+  TextColumn get amostras => text()();
+  IntColumn get atualizadoEm => integer()();
+
+  @override
+  Set<Column> get primaryKey => {listaId, chave, tipo};
+}
+
 @DriftDatabase(
   tables: [
     Categorias,
@@ -192,6 +211,7 @@ class SyncInfo extends Table {
     Favoritos,
     CanaisRecentes,
     SyncInfo,
+    Marcacoes,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -199,10 +219,13 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'vnexus_tv'));
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
+    onUpgrade: (m, de, para) async {
+      if (de < 2) await m.createTable(marcacoes);
+    },
     beforeOpen: (details) async {
       await customStatement('PRAGMA journal_mode=WAL');
       await customStatement('PRAGMA synchronous=NORMAL');

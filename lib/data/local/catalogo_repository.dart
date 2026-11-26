@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants.dart';
 import '../../core/utils/texto.dart';
+import '../../features/player/logica_vod.dart';
 import '../iptv/modelos.dart';
 import 'database.dart';
 
@@ -169,6 +170,7 @@ class CatalogoRepository {
         'favoritos',
         'canais_recentes',
         'sync_info',
+        'marcacoes',
       ]) {
         await db.customStatement('DELETE FROM $t WHERE lista_id = ?', [listaId]);
       }
@@ -465,8 +467,9 @@ class CatalogoRepository {
     required Duration posicao,
     required Duration duracao,
     Map<String, Object?>? extra,
+    bool? concluido,
   }) async {
-    final concluido = duracao.inSeconds > 0 && posicao.inMilliseconds >= duracao.inMilliseconds * 0.95;
+    concluido ??= duracao.inSeconds > 0 && posicao.inMilliseconds >= duracao.inMilliseconds * 0.95;
     await db.into(db.progressos).insertOnConflictUpdate(
       ProgressosCompanion.insert(
         listaId: listaId,
@@ -496,17 +499,97 @@ class CatalogoRepository {
     return {for (final p in r) p.chave: p};
   }
 
-  /// Filmes e episódios começados e não concluídos.
-  Future<List<ProgressoRow>> continuarAssistindo(String listaId, {int limite = 20}) =>
-      (db.select(db.progressos)
-            ..where((p) =>
-                p.listaId.equals(listaId) &
-                p.tipo.isIn(['filme', 'episodio']) &
-                p.concluido.equals(false) &
-                p.posicaoMs.isBiggerThanValue(30000))
-            ..orderBy([(p) => OrderingTerm.desc(p.atualizadoEm)])
-            ..limit(limite))
-          .get();
+  /// "Continuar assistindo" no estilo Netflix: filmes começados e não
+  /// concluídos; de cada série, só o registro mais recente (que aponta para o
+  /// próximo episódio quando o anterior foi concluído).
+  Future<List<ProgressoRow>> continuarAssistindo(String listaId, {int limite = 20}) async {
+    final linhas = await (db.select(db.progressos)
+          ..where((p) => p.listaId.equals(listaId) & p.tipo.isIn(['filme', 'episodio']))
+          ..orderBy([(p) => OrderingTerm.desc(p.atualizadoEm)])
+          ..limit(300))
+        .get();
+    return selecionarContinuar(linhas, itemProgressoDe, limite: limite);
+  }
+
+  static ItemProgresso itemProgressoDe(ProgressoRow p) {
+    Map<String, dynamic> extra = const {};
+    try {
+      if (p.extra != null) extra = jsonDecode(p.extra!) as Map<String, dynamic>;
+    } catch (_) {}
+    return ItemProgresso(
+      chave: p.chave,
+      tipo: p.tipo,
+      concluido: p.concluido,
+      posicaoMs: p.posicaoMs,
+      atualizadoEm: p.atualizadoEm,
+      serieId: extra['serieId']?.toString(),
+      proximoDaSerie: extra['proximoDaSerie'] == true,
+    );
+  }
+
+  /// Ao concluir um episódio: o "Continuar assistindo" da série passa a
+  /// apontar para o próximo, do início (sem apagar progresso real dele).
+  Future<void> apontarProximoEpisodio({
+    required String listaId,
+    required String chave,
+    required String titulo,
+    String? capa,
+    required Map<String, Object?> extra,
+  }) async {
+    final atual = await progresso(listaId, chave);
+    if (atual != null && atual.posicaoMs > 0 && !atual.concluido) {
+      // Já começado: só sobe para o topo.
+      await (db.update(db.progressos)..where((p) => p.listaId.equals(listaId) & p.chave.equals(chave)))
+          .write(ProgressosCompanion(atualizadoEm: Value(_agora + 1)));
+      return;
+    }
+    await db.into(db.progressos).insertOnConflictUpdate(
+      ProgressosCompanion.insert(
+        listaId: listaId,
+        chave: chave,
+        tipo: 'episodio',
+        titulo: titulo,
+        capa: Value(capa),
+        posicaoMs: const Value(0),
+        duracaoMs: const Value(0),
+        concluido: const Value(false),
+        atualizadoEm: _agora + 1,
+        extra: Value(jsonEncode({...extra, 'proximoDaSerie': true})),
+      ),
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // Marcações aprendidas (abertura, resumo, créditos)
+  // -------------------------------------------------------------------------
+
+  Future<List<Object?>> amostras(String listaId, String chave, String tipo) async {
+    final r = await (db.select(db.marcacoes)
+          ..where((m) => m.listaId.equals(listaId) & m.chave.equals(chave) & m.tipo.equals(tipo)))
+        .getSingleOrNull();
+    if (r == null) return const [];
+    try {
+      final j = jsonDecode(r.amostras);
+      return j is List ? j : const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> salvarAmostras(String listaId, String chave, String tipo, List<Object?> amostras) =>
+      db.into(db.marcacoes).insertOnConflictUpdate(
+        MarcacoesCompanion.insert(
+          listaId: listaId,
+          chave: chave,
+          tipo: tipo,
+          amostras: jsonEncode(amostras),
+          atualizadoEm: _agora,
+        ),
+      );
+
+  /// "Apagar aberturas aprendidas".
+  Future<int> apagarMarcacoes(String listaId, {List<String> tipos = const ['abertura', 'resumo']}) =>
+      (db.delete(db.marcacoes)..where((m) => m.listaId.equals(listaId) & m.tipo.isIn(tipos))).go();
 
   Future<void> removerProgresso(String listaId, String chave) =>
       (db.delete(db.progressos)..where((p) => p.listaId.equals(listaId) & p.chave.equals(chave)))
