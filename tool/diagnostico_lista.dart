@@ -1,0 +1,340 @@
+// Diagnóstico de conexão com uma lista IPTV real, usando o MESMO código de
+// rede do app (lib/data/iptv/net/).
+//
+// Uso (na raiz do projeto):
+//   dart run tool/diagnostico_lista.dart
+//
+// Lê `credenciais_teste.local.json` (fora do git) e grava
+// `docs/DIAGNOSTICO_LISTA.md` com usuário e senha mascarados.
+// ignore_for_file: avoid_print
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:vnexus_tv/data/iptv/net/analise_resposta.dart';
+import 'package:vnexus_tv/data/iptv/net/http_lista.dart';
+import 'package:vnexus_tv/data/iptv/net/m3u_net.dart';
+import 'package:vnexus_tv/data/iptv/net/xtream_net.dart';
+
+const _versaoApp = '1.0.0';
+
+late String _usuario;
+late String _senha;
+String m(String s) => mascarar(s, usuario: _usuario, senha: _senha);
+
+final _out = StringBuffer();
+void linha([String s = '']) => _out.writeln(m(s));
+
+Future<void> main(List<String> args) async {
+  final arq = File('credenciais_teste.local.json');
+  if (!arq.existsSync()) {
+    stderr.writeln('Crie o arquivo credenciais_teste.local.json (veja credenciais_teste.example.json).');
+    exit(2);
+  }
+  final cfg = jsonDecode(arq.readAsStringSync()) as Map<String, dynamic>;
+  final servidorDigitado = (cfg['servidor'] ?? '').toString();
+  final usuarioBruto = (cfg['usuario'] ?? '').toString();
+  final senhaBruta = (cfg['senha'] ?? '').toString();
+  final m3uUrl = (cfg['m3u_url'] ?? '').toString().trim();
+  _usuario = usuarioBruto.trim();
+  _senha = senhaBruta.trim();
+
+  final soApp = args.contains('--app');
+
+  linha('# Diagnóstico da lista IPTV');
+  linha();
+  linha('Gerado em ${DateTime.now().toIso8601String()} por `tool/diagnostico_lista.dart`. '
+      'Usuário e senha mascarados.');
+  linha();
+  linha('<!-- CAUSA -->');
+  linha();
+  linha('## Entrada');
+  linha();
+  linha('- Servidor digitado: `${servidorDigitado.replaceAll(' ', '␠')}`');
+  linha('- Espaços no começo/fim: servidor ${_temEspaco(servidorDigitado)}, '
+      'usuário ${_temEspaco(usuarioBruto)}, senha ${_temEspaco(senhaBruta)}');
+  linha('- Usuário: ${usuarioBruto.length} caracteres; senha: ${senhaBruta.length} caracteres; '
+      'senha tem caracteres especiais (@#&+% etc.): ${RegExp(r'[^A-Za-z0-9]').hasMatch(_senha) ? 'sim' : 'não'}');
+  final ent = EntradaXtream.interpretar(servidor: servidorDigitado, usuario: usuarioBruto, senha: senhaBruta);
+  linha('- Servidor normalizado: `${ent.servidor}`');
+  linha();
+
+  final http = ClienteHttpLista();
+
+  // ---------------------------------------------------------------------
+  // 1. O código do app (camada nova), do jeito que o app usa.
+  // ---------------------------------------------------------------------
+  linha('## 1. Código do app (lib/data/iptv/net)');
+  linha();
+  final cliente = XtreamNet(http: http, versaoApp: _versaoApp);
+  try {
+    final r = await cliente.conectar(ent, registrar: (p) => linha('- $p'));
+    linha();
+    linha('**Login OK** — base final `${r.sessao.base}`, User-Agent vencedor: '
+        '`${UserAgents.rotulo(r.sessao.userAgent)}`, status da conta `${r.conta.status}`, '
+        'expira ${r.conta.expiraEm?.toIso8601String() ?? '—'}, conexões ${r.conta.conexoesAtivas}/${r.conta.maxConexoes}.');
+    if (r.aviso != null) linha('Aviso: ${r.aviso}');
+    linha();
+    for (final acao in [
+      'get_live_categories',
+      'get_live_streams',
+      'get_vod_categories',
+      'get_vod_streams',
+      'get_series_categories',
+      'get_series',
+    ]) {
+      final sw = Stopwatch()..start();
+      try {
+        final dados = await cliente.acaoParaJson(r.sessao, acao);
+        final n = dados is List ? dados.length : (dados is Map ? dados.length : 0);
+        linha('- `$acao`: ✅ $n itens em ${sw.elapsedMilliseconds} ms');
+      } catch (e) {
+        linha('- `$acao`: ❌ ${e.toString()}');
+      }
+    }
+  } catch (e) {
+    linha();
+    linha('**Login falhou:** ${e.toString()}');
+  }
+  linha();
+
+  if (m3uUrl.isNotEmpty) {
+    linha('### Download da URL M3U com o código do app');
+    linha();
+    final destino = '${Directory.systemTemp.path}${Platform.pathSeparator}diag_lista.m3u';
+    try {
+      final r = await M3uNet(http: http, versaoApp: _versaoApp)
+          .baixar(m3uUrl, destino, registrar: (p) => linha('- $p'));
+      final n = RegExp('#EXTINF').allMatches(File(destino).readAsStringSync()).length;
+      linha();
+      linha('**Download OK** — ${File(destino).lengthSync()} bytes, $n itens #EXTINF, '
+          'User-Agent `${UserAgents.rotulo(r.userAgent)}`${r.incompleta ? ', **incompleta**' : ''}.');
+    } catch (e) {
+      linha();
+      linha('**Download falhou:** $e');
+    } finally {
+      try {
+        File(destino).deleteSync();
+      } catch (_) {}
+    }
+    linha();
+  }
+
+  if (!soApp) {
+    await _matriz(http, ent, m3uUrl);
+  }
+
+  // Grava o relatório.
+  final docs = Directory('docs')..createSync(recursive: true);
+  final destino = File('${docs.path}/DIAGNOSTICO_LISTA.md');
+  var texto = _out.toString();
+  if (destino.existsSync()) {
+    // Mantém a causa escrita à mão no topo, se já existir.
+    final antigo = destino.readAsStringSync();
+    final i = antigo.indexOf('<!-- CAUSA -->');
+    final f = antigo.indexOf('<!-- /CAUSA -->');
+    if (i >= 0 && f > i) {
+      texto = texto.replaceFirst('<!-- CAUSA -->', antigo.substring(i, f + '<!-- /CAUSA -->'.length));
+    }
+  }
+  destino.writeAsStringSync(texto);
+  print(m(texto));
+  print('\nRelatório gravado em ${destino.path}');
+}
+
+String _temEspaco(String s) => s != s.trim() ? '**SIM**' : 'não';
+
+Future<void> _matriz(ClienteHttpLista http, EntradaXtream ent, String m3uUrl) async {
+  final base = Uri.parse(ent.servidor);
+  final uas = UserAgents.ordem(versaoApp: _versaoApp);
+
+  Uri ep(Uri b, String caminho, Map<String, String> q) => b.replace(
+    path: '${b.path}/$caminho'.replaceAll('//', '/'),
+    queryParameters: {'username': _usuario, 'password': _senha, ...q},
+  );
+
+  final endpoints = <String, Uri Function(Uri)>{
+    'player_api.php': (b) => ep(b, 'player_api.php', {}),
+    'player_api.php?action=get_live_categories': (b) => ep(b, 'player_api.php', {'action': 'get_live_categories'}),
+    'get.php?type=m3u_plus&output=ts': (b) => ep(b, 'get.php', {'type': 'm3u_plus', 'output': 'ts'}),
+    'xmltv.php': (b) => ep(b, 'xmltv.php', {}),
+  };
+
+  linha('## 2. Matriz de endpoints × User-Agent (endereço normalizado)');
+  linha();
+  linha('| Endpoint | User-Agent | HTTP | Redirecionamentos → URL final | content-type | enc. | bytes | ms | Corpo | Código/título | user_info |');
+  linha('|---|---|---|---|---|---|---|---|---|---|---|');
+  final amostras = <String, String>{};
+  Map<String, dynamic>? serverInfo;
+  for (final e in endpoints.entries) {
+    for (final ua in uas) {
+      final res = await _testar(http, e.value(base), ua);
+      linha('| `${e.key}` | ${UserAgents.rotulo(ua)} | ${res.colunas} |');
+      amostras.putIfAbsent('${res.tipo}', () => '${e.key} / ${UserAgents.rotulo(ua)}: ${res.inicio}');
+      serverInfo ??= res.serverInfo;
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    }
+  }
+  linha();
+
+  // Endereços alternativos.
+  final alternativos = <Uri>{};
+  Uri troca({String? esquema, int? porta}) => Uri(
+    scheme: esquema ?? base.scheme,
+    host: base.host,
+    port: porta,
+    path: base.path,
+  );
+  alternativos.add(troca(esquema: base.scheme == 'http' ? 'https' : 'http'));
+  alternativos.add(troca(porta: 80, esquema: 'http'));
+  alternativos.add(troca(porta: 8080, esquema: 'http'));
+  if (serverInfo != null) {
+    final porta = int.tryParse('${serverInfo['port'] ?? ''}');
+    final portaHttps = int.tryParse('${serverInfo['https_port'] ?? ''}');
+    final host = '${serverInfo['url'] ?? ''}'.trim();
+    if (porta != null) alternativos.add(troca(porta: porta, esquema: 'http'));
+    if (portaHttps != null) alternativos.add(troca(porta: portaHttps, esquema: 'https'));
+    if (host.isNotEmpty && host != base.host) {
+      alternativos.add(Uri(scheme: 'http', host: host, port: porta, path: base.path));
+    }
+  }
+  alternativos.remove(base);
+
+  linha('## 3. Endereços alternativos (`player_api.php`)');
+  linha();
+  linha('| Endereço | User-Agent | HTTP | Redirecionamentos → URL final | content-type | enc. | bytes | ms | Corpo | Código/título | user_info |');
+  linha('|---|---|---|---|---|---|---|---|---|---|---|');
+  for (final a in alternativos) {
+    for (final ua in [UserAgents.app(_versaoApp), UserAgents.smarters]) {
+      final res = await _testar(http, endpoints['player_api.php']!(a), ua);
+      linha('| `${a.toString()}` | ${UserAgents.rotulo(ua)} | ${res.colunas} |');
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    }
+  }
+  linha();
+
+  if (serverInfo != null) {
+    linha('### server_info informado pelo painel');
+    linha();
+    linha('```');
+    for (final k in ['url', 'port', 'https_port', 'server_protocol', 'rtmp_port', 'timezone']) {
+      linha('$k: ${serverInfo[k]}');
+    }
+    linha('```');
+    linha();
+  }
+
+  if (m3uUrl.isNotEmpty) {
+    linha('## 4. URL M3U informada');
+    linha();
+    linha('| User-Agent | HTTP | Redirecionamentos → URL final | content-type | enc. | bytes | ms | Corpo | Código/título | user_info |');
+    linha('|---|---|---|---|---|---|---|---|---|---|');
+    for (final ua in uas) {
+      final res = await _testar(http, Uri.parse(m3uUrl), ua);
+      linha('| ${UserAgents.rotulo(ua)} | ${res.colunas} |');
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    }
+    linha();
+  }
+
+  // Comparação com o curl.exe do Windows.
+  linha('## 5. Comparação com curl.exe');
+  linha();
+  linha('| Endpoint | User-Agent | Resultado do curl |');
+  linha('|---|---|---|');
+  for (final ua in [UserAgents.app(_versaoApp), UserAgents.smarters, '']) {
+    for (final nome in ['player_api.php', 'get.php?type=m3u_plus&output=ts']) {
+      final r = await _curl(endpoints[nome]!(base), ua);
+      linha('| `$nome` | ${UserAgents.rotulo(ua)} | $r |');
+    }
+  }
+  if (m3uUrl.isNotEmpty) {
+    linha('| URL M3U | ${UserAgents.app(_versaoApp)} | ${await _curl(Uri.parse(m3uUrl), UserAgents.app(_versaoApp))} |');
+  }
+  linha();
+
+  linha('## 6. Amostras do corpo (200 primeiros caracteres, mascarados)');
+  linha();
+  for (final a in amostras.entries) {
+    linha('- **${a.key}** — ${a.value}');
+  }
+  linha();
+}
+
+class _Res {
+  _Res(this.colunas, this.tipo, this.inicio, {this.serverInfo});
+  final String colunas;
+  final Object tipo;
+  final String inicio;
+  final Map<String, dynamic>? serverInfo;
+}
+
+String _celula(String s) => s.replaceAll('|', '\\|').replaceAll('\n', ' ').replaceAll('\r', '');
+
+Future<_Res> _testar(ClienteHttpLista http, Uri url, String ua) async {
+  try {
+    final r = await http.get(
+      url,
+      userAgent: ua,
+      timeoutResposta: const Duration(seconds: 30),
+      timeoutInatividade: const Duration(seconds: 30),
+      maxBytes: 256 * 1024,
+    );
+    final a = analisarCorpo(r.bytes, cabecalhos: r.cabecalhos);
+    final redir = r.redirecionamentos.isEmpty
+        ? '—'
+        : '${r.redirecionamentos.map((p) => '${p.status}').join('→')} → `${r.urlFinal.replace(query: '')}`';
+    String ui = '—';
+    Map<String, dynamic>? si;
+    if (a.json is Map) {
+      final mapa = Map<String, dynamic>.from(a.json! as Map);
+      final u = mapa['user_info'];
+      if (u is Map) {
+        ui = 'auth=${u['auth']} status=${u['status']} exp=${u['exp_date']} '
+            'cons=${u['active_cons']}/${u['max_connections']}';
+      }
+      if (mapa['server_info'] is Map) si = Map<String, dynamic>.from(mapa['server_info'] as Map);
+    }
+    final cod = a.codigo ?? (a.titulo == null ? '' : 'title: ${a.titulo}');
+    final corpo = switch (a.tipo) {
+      TipoCorpo.json => 'JSON',
+      TipoCorpo.xuiDebug => 'XUI Debug',
+      TipoCorpo.cloudflare => 'Cloudflare',
+      TipoCorpo.vazio => 'VAZIO',
+      TipoCorpo.m3u => 'M3U',
+      TipoCorpo.xml => 'XML',
+      TipoCorpo.html => 'HTML',
+      TipoCorpo.outro => 'outro',
+    };
+    final ini = a.textoInicio.length > 200 ? a.textoInicio.substring(0, 200) : a.textoInicio;
+    final cols = '${r.status} | $redir | ${r.contentType} | ${r.cabecalho('content-encoding') ?? '—'} | '
+        '${r.bytes.length}${r.incompleta ? ' (cortado)' : ''} | ${r.tempo.inMilliseconds} | $corpo | '
+        '${_celula(cod)}${a.descricao == null ? '' : ' — ${_celula(a.descricao!)}'} | $ui';
+    return _Res(_celula(cols).replaceAll('\\|', '|'), a.tipo, _celula(ini), serverInfo: si);
+  } on FalhaRede catch (e) {
+    return _Res('ERRO | — | — | — | — | — | ${e.tipo.name} | ${_celula(e.detalhe)} | —', 'erro ${e.tipo.name}', e.detalhe);
+  } catch (e) {
+    return _Res('ERRO | — | — | — | — | — | exceção | ${_celula(e.toString())} | —', 'exceção', e.toString());
+  }
+}
+
+Future<String> _curl(Uri url, String ua) async {
+  try {
+    final args = [
+      '-s',
+      '-L',
+      '--max-redirs', '5',
+      '--max-time', '40',
+      '-r', '0-65535',
+      '-o', Platform.isWindows ? 'NUL' : '/dev/null',
+      '-w', 'HTTP %{http_code} • %{num_redirects} redir • %{size_download} bytes • %{content_type} • %{time_total}s',
+      '-A', ua,
+      url.toString(),
+    ];
+    final p = await Process.run(Platform.isWindows ? 'curl.exe' : 'curl', args);
+    final saida = '${p.stdout}'.trim();
+    return _celula(saida.isEmpty ? 'falhou (código ${p.exitCode}) ${p.stderr}' : '$saida (saída ${p.exitCode})');
+  } catch (e) {
+    return 'curl indisponível';
+  }
+}
