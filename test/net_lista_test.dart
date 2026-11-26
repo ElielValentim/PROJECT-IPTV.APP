@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:vnexus_tv/data/iptv/m3u_parser.dart';
 import 'package:vnexus_tv/data/iptv/net/analise_resposta.dart';
 import 'package:vnexus_tv/data/iptv/net/http_lista.dart';
+import 'package:vnexus_tv/data/iptv/net/m3u_net.dart';
 import 'package:vnexus_tv/data/iptv/net/xtream_net.dart';
 
 const _login = '{"user_info":{"username":"u","auth":1,"status":"Active","exp_date":"1893456000",'
@@ -236,6 +237,42 @@ void main() {
   });
 
   group('M3U', () {
+    test('download cai no meio e continua por Range', () async {
+      final b = StringBuffer('#EXTM3U\n');
+      for (var i = 0; i < 3000; i++) {
+        b.writeln('#EXTINF:-1 group-title="Canais",Canal $i\nhttp://x/$i.ts');
+      }
+      final tudo = utf8.encode(b.toString());
+      var pedidos = 0;
+      final s = await _servidor((r) async {
+        pedidos++;
+        final range = r.headers.value('range');
+        if (range == null) {
+          r.response.headers.set('accept-ranges', 'bytes');
+          r.response.contentLength = tudo.length;
+          final sock = await r.response.detachSocket(writeHeaders: true);
+          sock.add(tudo.sublist(0, tudo.length ~/ 2));
+          await sock.flush();
+          sock.destroy(); // queda no meio
+          return;
+        }
+        final ini = int.parse(RegExp(r'bytes=(\d+)-').firstMatch(range)!.group(1)!);
+        r.response.statusCode = 206;
+        r.response.headers.set('content-range', 'bytes $ini-${tudo.length - 1}/${tudo.length}');
+        r.response.add(tudo.sublist(ini));
+        await r.response.close();
+      });
+      final dir = await Directory.systemTemp.createTemp('dl');
+      final destino = '${dir.path}/l.m3u';
+      final res = await M3uNet(versaoApp: '1.0.0').baixar('http://127.0.0.1:${s.port}/get.php', destino);
+      expect(res.incompleta, isFalse);
+      expect(File(destino).readAsBytesSync(), tudo);
+      expect(pedidos, 2);
+      expect(res.passos.where((p) => p.contains('continuando do byte')), isNotEmpty);
+      await s.close(force: true);
+      await dir.delete(recursive: true);
+    });
+
     test('M3U truncado no meio: o que veio é aproveitado', () async {
       final b = StringBuffer('#EXTM3U\n');
       for (var i = 0; i < 300; i++) {

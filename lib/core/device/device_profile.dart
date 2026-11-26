@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import '../versao.dart';
+
 /// Informações do aparelho, detectadas uma vez na abertura do app.
 class DeviceProfile {
   const DeviceProfile({
@@ -47,6 +49,8 @@ class DeviceProfile {
     try {
       final pkg = await PackageInfo.fromPlatform();
       versao = pkg.version;
+      AppVersao.versao = pkg.version;
+      AppVersao.build = pkg.buildNumber;
     } catch (_) {}
 
     if (kIsWeb) {

@@ -10,9 +10,12 @@ import '../../core/errors.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/tv/tv_text_field.dart';
+import '../../core/versao.dart';
 import '../../core/widgets/comuns.dart';
+import '../../data/iptv/net/xtream_net.dart';
 import '../../data/local/listas_store.dart';
 import '../../router/rotas.dart';
+import 'diagnostico_screen.dart';
 import 'listas_controller.dart';
 
 /// "Conecte sua lista" / "Adicionar lista" / "Editar lista".
@@ -38,7 +41,18 @@ class _AdicionarListaScreenState extends ConsumerState<AdicionarListaScreen>
   String? _nomeArquivo;
   bool _ocupado = false;
   String? _erro;
+  String? _codigoErro;
   String? _ok;
+
+  /// Última configuração testada (para "Ver detalhes").
+  ListaConfig? _testada;
+
+  void _mostrarErro(Object e) {
+    setState(() {
+      _erro = mensagemAmigavel(e);
+      _codigoErro = e is ErroLista ? e.codigo : null;
+    });
+  }
 
   bool get _editando => widget.editar != null;
 
@@ -83,6 +97,13 @@ class _AdicionarListaScreenState extends ConsumerState<AdicionarListaScreen>
     final nome = _nome.text.trim();
     switch (_abas.index) {
       case 0:
+        final daUrl = EntradaXtream.extrairDeUrl(_servidor.text);
+        if (daUrl != null) {
+          // URL get.php colada no campo servidor: separa os dados.
+          _servidor.text = daUrl.servidor;
+          if (_usuario.text.trim().isEmpty) _usuario.text = daUrl.usuario;
+          if (_senha.text.trim().isEmpty) _senha.text = daUrl.senha;
+        }
         if (_servidor.text.trim().isEmpty || _usuario.text.trim().isEmpty || _senha.text.isEmpty) {
           setState(() => _erro = 'Preencha servidor, usuário e senha.');
           return null;
@@ -94,7 +115,7 @@ class _AdicionarListaScreenState extends ConsumerState<AdicionarListaScreen>
           origem: OrigemLista.usuario,
           servidor: _servidor.text.trim(),
           usuario: _usuario.text.trim(),
-          senha: _senha.text,
+          senha: _senha.text.trim(),
           epgUrl: _epg.text.trim().isEmpty ? null : _epg.text.trim(),
         );
       case 1:
@@ -102,6 +123,14 @@ class _AdicionarListaScreenState extends ConsumerState<AdicionarListaScreen>
         if (!url.startsWith('http://') && !url.startsWith('https://')) {
           setState(() => _erro = 'Informe a URL da lista começando com http:// ou https://');
           return null;
+        }
+        final xt = EntradaXtream.extrairDeUrl(url);
+        if (xt != null && await _oferecerXtream()) {
+          _servidor.text = xt.servidor;
+          _usuario.text = xt.usuario;
+          _senha.text = xt.senha;
+          _abas.index = 0;
+          return _montar();
         }
         return ListaConfig(
           id: _id,
@@ -134,6 +163,29 @@ class _AdicionarListaScreenState extends ConsumerState<AdicionarListaScreen>
     }
   }
 
+  bool _jaPerguntouXtream = false;
+  bool _respostaXtream = false;
+
+  Future<bool> _oferecerXtream() async {
+    if (_jaPerguntouXtream) return _respostaXtream;
+    final r = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Servidor Xtream detectado'),
+        content: const Text(
+          'Detectamos um servidor Xtream nesta URL. Conectar pelo modo Xtream (mais rápido e completo)?',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Manter M3U')),
+          FilledButton(autofocus: true, onPressed: () => Navigator.pop(ctx, true), child: const Text('Usar Xtream')),
+        ],
+      ),
+    );
+    _jaPerguntouXtream = true;
+    _respostaXtream = r ?? false;
+    return _respostaXtream;
+  }
+
   Future<void> _escolherArquivo() async {
     try {
       final r = await fp.FilePicker.pickFiles(
@@ -157,13 +209,14 @@ class _AdicionarListaScreenState extends ConsumerState<AdicionarListaScreen>
     if (cfg == null) return;
     setState(() {
       _ocupado = true;
-      _erro = _ok = null;
+      _erro = _ok = _codigoErro = null;
+      _testada = cfg;
     });
     try {
       final msg = await ref.read(sincronizadorProvider).testarConexao(cfg);
       if (mounted) setState(() => _ok = msg);
     } catch (e) {
-      if (mounted) setState(() => _erro = mensagemAmigavel(e));
+      if (mounted) _mostrarErro(e);
     } finally {
       if (mounted) setState(() => _ocupado = false);
     }
@@ -174,7 +227,8 @@ class _AdicionarListaScreenState extends ConsumerState<AdicionarListaScreen>
     if (cfg == null) return;
     setState(() {
       _ocupado = true;
-      _erro = _ok = null;
+      _erro = _ok = _codigoErro = null;
+      _testada = cfg;
     });
     try {
       await ref.read(sincronizadorProvider).testarConexao(cfg);
@@ -191,7 +245,7 @@ class _AdicionarListaScreenState extends ConsumerState<AdicionarListaScreen>
       await ctrl.adicionar(cfg);
       if (mounted) context.go(Rotas.preparandoLista);
     } catch (e) {
-      if (mounted) setState(() => _erro = mensagemAmigavel(e));
+      if (mounted) _mostrarErro(e);
     } finally {
       if (mounted) setState(() => _ocupado = false);
     }
@@ -240,12 +294,25 @@ class _AdicionarListaScreenState extends ConsumerState<AdicionarListaScreen>
         ),
         if (_erro != null) ...[
           const SizedBox(height: 14),
-          _Aviso(texto: _erro!, erro: true),
+          _Aviso(
+            texto: _erro!,
+            erro: true,
+            rodape: '${_codigoErro == null ? '' : 'Código: $_codigoErro • '}VNEXUS TV ${AppVersao.rotulo}',
+          ),
         ],
         if (_ok != null) ...[
           const SizedBox(height: 14),
           _Aviso(texto: _ok!, erro: false),
         ],
+        if ((_erro != null || _ok != null) && _testada != null && _testada!.tipo != TipoLista.arquivo)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => DiagnosticoScreen.abrir(context, _testada!),
+              icon: const Icon(Icons.troubleshoot_rounded, size: 18),
+              label: const Text('Ver detalhes'),
+            ),
+          ),
         const SizedBox(height: 20),
         if (_abas.index != 3)
           Wrap(
@@ -422,9 +489,12 @@ class _AdicionarListaScreenState extends ConsumerState<AdicionarListaScreen>
 }
 
 class _Aviso extends StatelessWidget {
-  const _Aviso({required this.texto, required this.erro});
+  const _Aviso({required this.texto, required this.erro, this.rodape});
   final String texto;
   final bool erro;
+
+  /// Código técnico e versão, pequenos embaixo da mensagem.
+  final String? rodape;
 
   @override
   Widget build(BuildContext context) {
@@ -440,7 +510,19 @@ class _Aviso extends StatelessWidget {
         children: [
           Icon(erro ? Icons.error_outline : Icons.check_circle_outline, color: cor),
           const SizedBox(width: 12),
-          Expanded(child: Text(texto, style: AppText.sora(14, cor: AppColors.tx))),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(texto, style: AppText.sora(14, cor: AppColors.tx)),
+                if (rodape != null && rodape!.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(rodape!, style: AppText.sora(11, cor: AppColors.mu)),
+                  ),
+              ],
+            ),
+          ),
         ],
       ),
     );

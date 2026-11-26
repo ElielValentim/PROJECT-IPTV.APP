@@ -7,6 +7,7 @@ import '../../core/device/device_profile.dart';
 import '../../core/errors.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/versao.dart';
 import '../../core/tv/focus_card.dart';
 import '../../core/tv/tv_text_field.dart';
 import '../../core/widgets/comuns.dart';
@@ -21,6 +22,8 @@ import '../../data/local/armazenamento_seguro.dart';
 import '../../router/rotas.dart';
 import '../acesso/layout_acesso.dart';
 import '../conteudo/providers.dart';
+import '../../data/iptv/net/http_lista.dart';
+import '../listas/diagnostico_screen.dart';
 import '../listas/listas_controller.dart';
 
 /// Seções das configurações (cada uma abre em tela própria).
@@ -305,6 +308,17 @@ class _Listas extends ConsumerWidget {
                       child: Text(ref.watch(_validadeProvedorProvider(l.id)).value ?? 'Consultando o provedor…',
                           style: AppText.sora(12, cor: AppColors.mu)),
                     ),
+                  if (l.tipo != TipoLista.arquivo)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        l.userAgentManual != null
+                            ? 'User-Agent: ${UserAgents.rotulo(l.userAgentManual!)} (escolhido)'
+                            : 'User-Agent: automático'
+                                  '${l.uaDetectado == null ? '' : ' (${UserAgents.rotulo(l.uaDetectado!)})'}',
+                        style: AppText.sora(12, cor: AppColors.mu),
+                      ),
+                    ),
                   if (sync.rodando && sync.listaId == l.id)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
@@ -327,6 +341,18 @@ class _Listas extends ConsumerWidget {
                       icon: const Icon(Icons.refresh_rounded),
                       label: const Text('Atualizar lista agora'),
                     ),
+                    if (l.tipo != TipoLista.arquivo) ...[
+                      OutlinedButton.icon(
+                        onPressed: () => DiagnosticoScreen.abrir(context, l),
+                        icon: const Icon(Icons.troubleshoot_rounded),
+                        label: const Text('Diagnóstico de conexão'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => _escolherUa(context, ref, l),
+                        icon: const Icon(Icons.badge_outlined),
+                        label: const Text('User-Agent'),
+                      ),
+                    ],
                     if (!l.doAdmin) ...[
                       OutlinedButton.icon(
                         onPressed: () => context.push(Rotas.conectarLista, extra: l),
@@ -372,6 +398,49 @@ class _Listas extends ConsumerWidget {
       ],
     );
   }
+}
+
+/// Escolha manual do User-Agent da lista (ou automático).
+Future<void> _escolherUa(BuildContext context, WidgetRef ref, ListaConfig l) async {
+  final versao = ref.read(deviceProfileProvider).versaoApp;
+  final opcoes = <String?>[
+    null,
+    UserAgents.app(versao),
+    UserAgents.smarters,
+    UserAgents.okhttp,
+    UserAgents.vlc,
+    UserAgents.chromeAndroid,
+  ];
+  const marcador = '__nada__';
+  final escolha = await showDialog<String>(
+    context: context,
+    builder: (ctx) => SimpleDialog(
+      title: const Text('User-Agent desta lista'),
+      children: [
+        for (final o in opcoes)
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(ctx, o ?? marcador),
+            child: Row(children: [
+              Icon(
+                (l.userAgentManual ?? marcador) == (o ?? marcador)
+                    ? Icons.radio_button_checked_rounded
+                    : Icons.radio_button_off_rounded,
+                size: 18,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(o == null
+                    ? 'Automático${l.uaDetectado == null ? '' : ' (${UserAgents.rotulo(l.uaDetectado!)})'}'
+                    : o.length > 40 ? '${o.substring(0, 40)}…' : o),
+              ),
+            ]),
+          ),
+      ],
+    ),
+  );
+  if (escolha == null) return;
+  await ref.read(listasProvider.notifier).definirUserAgent(l.id, escolha == marcador ? null : escolha);
+  if (context.mounted) mostrarMensagem(context, 'User-Agent atualizado. Use "Atualizar lista agora" para aplicar.');
 }
 
 // ---------------------------------------------------------------------------
@@ -743,7 +812,7 @@ class _Sobre extends ConsumerWidget {
         const Center(child: LogoVnexus(altura: 110)),
         const SizedBox(height: 16),
         _cartao([
-          LinhaInfo('Versão', perfil.versaoApp),
+          LinhaInfo('Versão', AppVersao.rotulo),
           LinhaInfo('Aparelho', perfil.modelo),
           LinhaInfo('WhatsApp de suporte', formatarWhatsapp(whats)),
         ]),

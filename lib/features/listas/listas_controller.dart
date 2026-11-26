@@ -27,7 +27,11 @@ final sincronizadorProvider = Provider<Sincronizador>((ref) {
   final s = ref.watch(settingsProvider);
   return Sincronizador(
     repo: ref.watch(catalogoRepositoryProvider),
-    userAgent: ref.watch(userAgentProvider),
+    userAgent: s.userAgent.trim(),
+    versaoApp: ref.watch(deviceProfileProvider).versaoApp,
+    aoDetectarConexao: (lista, {ua, base}) => ref
+        .read(listasProvider.notifier)
+        .salvarConexao(lista.id, ua: ua ?? lista.uaDetectado, base: base ?? lista.baseDetectada),
     ajusteFusoHoras: s.fusoEpgHoras,
     formatoXtream: s.formatoXtream,
   );
@@ -103,11 +107,18 @@ class ListasController extends Notifier<EstadoListas> {
           .eq('ativo', true)
           .order('atualizado_em')
           .timeout(const Duration(seconds: 15));
+      final antigas = {for (final l in state.listas.where((l) => l.doAdmin)) l.id: l};
       final admin = linhas
           .map((m) => ListaConfig.doSupabase(Map<String, dynamic>.from(m)))
           .whereType<ListaConfig>()
+          .map((l) {
+            // Mantém o que a conexão já descobriu (UA e endereço final).
+            final a = antigas[l.id];
+            return a != null && a.mesmaFonte(l)
+                ? l.comConexao(ua: a.uaDetectado, base: a.baseDetectada).comUserAgentManual(a.userAgentManual)
+                : l;
+          })
           .toList();
-      final antigas = {for (final l in state.listas.where((l) => l.doAdmin)) l.id: l};
       await _store.salvarListasDoAdmin(admin);
       final proprias = state.listas.where((l) => !l.doAdmin).toList();
       // Remove o catálogo das listas do admin que sumiram.
@@ -155,6 +166,36 @@ class ListasController extends Notifier<EstadoListas> {
       ativaId: state.ativaId,
       carregado: true,
     );
+  }
+
+  /// Guarda o User-Agent e o endereço que funcionaram (sem republicar a tela
+  /// se nada mudou).
+  Future<void> salvarConexao(String id, {String? ua, String? base}) async {
+    final alvo = state.listas.where((l) => l.id == id).firstOrNull;
+    if (alvo == null || (alvo.uaDetectado == ua && alvo.baseDetectada == base)) return;
+    final nova = alvo.comConexao(ua: ua, base: base);
+    final todas = [for (final l in state.listas) l.id == id ? nova : l];
+    if (nova.doAdmin) {
+      await _store.salvarListasDoAdmin(todas.where((l) => l.doAdmin).toList());
+    } else {
+      await _store.salvarListasDoUsuario(todas.where((l) => !l.doAdmin).toList());
+    }
+    state = EstadoListas(listas: todas, ativaId: state.ativaId, carregado: true);
+  }
+
+  /// Escolhe o User-Agent da lista à mão (`null` = automático). Vale também
+  /// para listas do administrador (é uma preferência deste aparelho).
+  Future<void> definirUserAgent(String id, String? ua) async {
+    final alvo = state.listas.where((l) => l.id == id).firstOrNull;
+    if (alvo == null) return;
+    final nova = alvo.comUserAgentManual(ua);
+    final todas = [for (final l in state.listas) l.id == id ? nova : l];
+    if (nova.doAdmin) {
+      await _store.salvarListasDoAdmin(todas.where((l) => l.doAdmin).toList());
+    } else {
+      await _store.salvarListasDoUsuario(todas.where((l) => !l.doAdmin).toList());
+    }
+    state = EstadoListas(listas: todas, ativaId: state.ativaId, carregado: true);
   }
 
   Future<void> remover(String id) async {

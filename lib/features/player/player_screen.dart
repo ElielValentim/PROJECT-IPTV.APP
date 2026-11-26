@@ -184,8 +184,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   // Abrir / reconectar
   // ---------------------------------------------------------------------------
 
+  /// `''` = a lista funciona sem User-Agent; `null` = padrão do app.
+  String _uaDe(ItemReproducao i) => i.userAgent ?? ref.read(userAgentProvider);
+
   Map<String, String> _cabecalhos(ItemReproducao i) => {
-    'User-Agent': (i.userAgent?.isNotEmpty ?? false) ? i.userAgent! : ref.read(userAgentProvider),
+    if (_uaDe(i).isNotEmpty) 'User-Agent': _uaDe(i),
     if (i.referrer?.isNotEmpty ?? false) 'Referer': i.referrer!,
   };
 
@@ -194,7 +197,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final nativo = _player.platform;
     if (nativo is! NativePlayer) return;
     try {
-      await nativo.setProperty('user-agent', _cabecalhos(i)['User-Agent']!);
+      // Mesmo User-Agent e cabeçalhos da conexão com a lista.
+      await nativo.setProperty('user-agent', _uaDe(i));
+      await nativo.setProperty('referrer', i.referrer ?? '');
+      await nativo.setProperty(
+        'http-header-fields',
+        (i.referrer?.isNotEmpty ?? false) ? 'Referer: ${i.referrer!.replaceAll(',', r'\,')}' : '',
+      );
       await nativo.setProperty('network-timeout', '20');
       await nativo.setProperty('cache', 'yes');
       await nativo.setProperty('cache-secs', switch (cfg.buffer) {
@@ -204,8 +213,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       });
       if (cfg.idiomaAudio.isNotEmpty) await nativo.setProperty('alang', cfg.idiomaAudio);
       if (cfg.idiomaLegenda.isNotEmpty) await nativo.setProperty('slang', cfg.idiomaLegenda);
+      // Reconexão do FFmpeg em quedas (ao vivo e VOD).
+      const reconexao = 'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=5';
+      await nativo.setProperty('stream-lavf-o', reconexao);
+      await nativo.setProperty('demuxer-lavf-o', reconexao);
       if (i.aoVivo) {
-        await nativo.setProperty('stream-lavf-o', 'reconnect=1,reconnect_streamed=1,reconnect_delay_max=5');
+        await nativo.setProperty('demuxer-max-back-bytes', '${8 * 1024 * 1024}');
+        await nativo.setProperty('demuxer-readahead-secs', '20');
       }
     } catch (_) {}
   }

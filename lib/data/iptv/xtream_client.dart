@@ -1,10 +1,12 @@
 import 'dart:convert';
-import 'dart:isolate';
-
-import 'package:dio/dio.dart';
+import 'dart:io';
 
 import '../../core/errors.dart';
 import 'modelos.dart';
+import 'net/http_lista.dart';
+import 'net/xtream_net.dart';
+
+export 'net/xtream_net.dart' show ErroLista, SessaoXtream, EntradaXtream;
 
 // ---------------------------------------------------------------------------
 // Conversores tolerantes: o Xtream manda número como texto, null, "", etc.
@@ -139,9 +141,11 @@ AppException mensagemDoCodigoPainel(String codigo, [String? detalhe]) {
 class XtreamCredenciais {
   XtreamCredenciais({
     required String servidor,
-    required this.usuario,
-    required this.senha,
-  }) : servidor = normalizarServidor(servidor);
+    required String usuario,
+    required String senha,
+  }) : servidor = normalizarServidor(servidor),
+       usuario = usuario.trim(),
+       senha = senha.trim();
 
   final String servidor;
   final String usuario;
@@ -149,21 +153,7 @@ class XtreamCredenciais {
 
   /// Aceita com ou sem http://, com porta, com barra no final e até a URL
   /// completa do player_api.php ou get.php.
-  static String normalizarServidor(String s) {
-    var v = s.trim();
-    if (v.isEmpty) return v;
-    if (!v.contains('://')) v = 'http://$v';
-    final uri = Uri.tryParse(v);
-    if (uri == null || uri.host.isEmpty) return v.replaceAll(RegExp(r'/+$'), '');
-    var caminho = uri.path;
-    for (final sufixo in ['player_api.php', 'get.php', 'xmltv.php', 'panel_api.php']) {
-      final i = caminho.indexOf(sufixo);
-      if (i >= 0) caminho = caminho.substring(0, i);
-    }
-    caminho = caminho.replaceAll(RegExp(r'/+$'), '');
-    final porta = uri.hasPort ? ':${uri.port}' : '';
-    return '${uri.scheme}://${uri.host}$porta$caminho';
-  }
+  static String normalizarServidor(String s) => EntradaXtream.normalizarServidor(s);
 }
 
 /// Dados da conta do provedor (validade, conexões...).
@@ -174,6 +164,7 @@ class ContaXtream {
     this.maxConexoes,
     this.conexoesAtivas,
     this.teste = false,
+    this.aviso,
   });
   final String status;
   final DateTime? expiraEm;
@@ -181,94 +172,104 @@ class ContaXtream {
   final int? conexoesAtivas;
   final bool teste;
 
+  /// Ex.: conta já em uso no limite de conexões (não impede o login).
+  final String? aviso;
+
   bool get ativa => status.toLowerCase() == 'active';
 }
 
+/// Cliente Xtream do app. A rede fica em [XtreamNet] (lib/data/iptv/net),
+/// o mesmo código usado pelo `tool/diagnostico_lista.dart`.
 class XtreamClient {
-  XtreamClient(this.cred, {Dio? dio, String userAgent = 'VNEXUS TV'})
-    : _dio =
-          dio ??
-          Dio(
-            BaseOptions(
-              connectTimeout: const Duration(seconds: 20),
-              receiveTimeout: const Duration(seconds: 120),
-              responseType: ResponseType.plain,
-              followRedirects: true,
-              maxRedirects: 5,
-              headers: {'User-Agent': userAgent},
-            ),
-          );
+  XtreamClient(
+    this.cred, {
+    String userAgent = '',
+    String versaoApp = '1.0.0',
+    this.uaDetectado,
+    this.baseDetectada,
+    ClienteHttpLista? http,
+    this.aoConectar,
+  }) : _net = XtreamNet(
+         http: http,
+         versaoApp: versaoApp,
+         userAgentConfigurado: userAgent.trim().isEmpty ? null : userAgent.trim(),
+       ),
+       _uaManual = userAgent.trim().isEmpty ? null : userAgent.trim();
 
   final XtreamCredenciais cred;
-  final Dio _dio;
+  final XtreamNet _net;
+  final String? _uaManual;
 
-  String get _api => '${cred.servidor}/player_api.php';
+  /// O que funcionou da última vez (guardado com a lista).
+  final String? uaDetectado;
+  final String? baseDetectada;
 
-  Future<Object?> _get(Map<String, String> extra) async =>
-      decodificarJsonTolerante(await _getTexto(extra));
+  /// Chamado depois de um login bem-sucedido (para guardar UA e endereço).
+  final void Function(SessaoXtream sessao)? aoConectar;
 
-  Future<String> _getTexto(Map<String, String> extra) async {
-    final r = await _dio.get<Object>(
-      _api,
-      queryParameters: {
-        'username': cred.usuario,
-        'password': cred.senha,
-        ...extra,
-      },
-      options: Options(responseType: ResponseType.plain),
-    );
-    final d = r.data;
-    if (d is List<int>) return utf8.decode(d, allowMalformed: true);
-    return d?.toString() ?? '';
+  SessaoXtream? _sessao;
+  ResultadoLogin? ultimoLogin;
+
+  EntradaXtream get _entrada =>
+      EntradaXtream(servidor: cred.servidor, usuario: cred.usuario, senha: cred.senha);
+
+  /// Endereço usado nas URLs de reprodução.
+  String get base => _sessao?.base ?? baseDetectada ?? cred.servidor;
+
+  /// User-Agent para API, EPG e player (`null` = padrão do app).
+  String? get userAgentEfetivo => _uaManual ?? _sessao?.userAgent ?? uaDetectado;
+
+  Future<SessaoXtream> _sessaoAtual() async {
+    final s = _sessao;
+    if (s != null) return s;
+    final ua = userAgentEfetivo;
+    if (ua != null) {
+      return _sessao = SessaoXtream(
+        base: baseDetectada ?? cred.servidor,
+        usuario: cred.usuario,
+        senha: cred.senha,
+        userAgent: ua,
+      );
+    }
+    await autenticar();
+    return _sessao!;
   }
 
-  /// Confere usuário/senha e a validade da conta no provedor.
-  Future<ContaXtream> autenticar() async {
-    Object? dados;
+  /// Ação com a sessão guardada; se falhar por bloqueio, refaz o login uma vez.
+  Future<T> _comSessao<T>(Future<T> Function(SessaoXtream s) f) async {
+    final ja = _sessao != null && ultimoLogin != null;
+    final s = await _sessaoAtual();
     try {
-      final texto = await _getTexto(const {});
-      final erroPainel = erroDoPainel(texto);
-      if (erroPainel != null) throw erroPainel;
-      dados = decodificarJsonTolerante(texto);
-    } on DioException catch (e) {
-      if (e.response?.statusCode == 401 || e.response?.statusCode == 403) {
-        throw const AppException('Usuário ou senha do provedor incorretos.');
-      }
-      throw AppException(mensagemAmigavel(e));
-    } on FormatException {
-      throw const AppException(
-        'O endereço não respondeu como um servidor Xtream. Confira o servidor.',
-      );
+      return await f(s);
+    } on ErroLista catch (e) {
+      if (ja || !e.podeTentarOutroUa) rethrow;
+      _sessao = null;
+      await autenticar();
+      return f(_sessao!);
     }
-    final m = xMapa(dados);
-    final ui = xMapa(m['user_info']);
-    if (ui.isEmpty) {
-      throw const AppException(
-        'O endereço não respondeu como um servidor Xtream. Confira o servidor.',
-      );
-    }
-    if (xInt(ui['auth']) == 0) {
-      throw const AppException('Usuário ou senha do provedor incorretos.');
-    }
-    final status = xStr(ui['status']) ?? 'Active';
-    final exp = xInt(ui['exp_date']);
-    final conta = ContaXtream(
-      status: status,
-      expiraEm: exp == null || exp == 0
-          ? null
-          : DateTime.fromMillisecondsSinceEpoch(exp * 1000, isUtc: true),
-      maxConexoes: xInt(ui['max_connections']),
-      conexoesAtivas: xInt(ui['active_cons']),
-      teste: xInt(ui['is_trial']) == 1,
+  }
+
+  Future<Object?> _get(Map<String, String> extra) {
+    final acao = extra['action'] ?? '';
+    final resto = Map<String, String>.from(extra)..remove('action');
+    return _comSessao((s) => _net.acaoParaJson(s, acao, resto));
+  }
+
+  /// Confere usuário/senha e a validade da conta no provedor, testando
+  /// User-Agents em ordem até um funcionar.
+  Future<ContaXtream> autenticar({void Function(String passo)? registrar}) async {
+    final r = await _net.conectar(_entrada, uaPreferido: uaDetectado, registrar: registrar);
+    ultimoLogin = r;
+    _sessao = r.sessao;
+    aoConectar?.call(r.sessao);
+    return ContaXtream(
+      status: r.conta.status,
+      expiraEm: r.conta.expiraEm,
+      maxConexoes: r.conta.maxConexoes,
+      conexoesAtivas: r.conta.conexoesAtivas,
+      teste: r.conta.teste,
+      aviso: r.aviso,
     );
-    final s = status.toLowerCase();
-    if (s == 'expired') {
-      throw const AppException('A conta do provedor está vencida. Fale com o seu provedor.');
-    }
-    if (s == 'banned' || s == 'disabled') {
-      throw const AppException('A conta do provedor está bloqueada. Fale com o seu provedor.');
-    }
-    return conta;
   }
 
   Future<List<CategoriaItem>> categorias(TipoConteudo tipo) async {
@@ -296,20 +297,15 @@ class XtreamClient {
   }
 
   /// Listas grandes são decodificadas fora da thread da interface.
-  Future<List<CanalItem>> canais() async {
-    final t = await _getTexto({'action': 'get_live_streams'});
-    return Isolate.run(() => mapearCanais(decodificarJsonTolerante(t)));
-  }
+  /// Listas grandes: baixadas em fluxo para arquivo e lidas em outro Isolate.
+  Future<List<CanalItem>> canais({Directory? pastaTemp}) =>
+      _comSessao((s) => _net.acaoMapeada(s, 'get_live_streams', mapearCanais, pastaTemp: pastaTemp));
 
-  Future<List<FilmeItem>> filmes() async {
-    final t = await _getTexto({'action': 'get_vod_streams'});
-    return Isolate.run(() => mapearFilmes(decodificarJsonTolerante(t)));
-  }
+  Future<List<FilmeItem>> filmes({Directory? pastaTemp}) =>
+      _comSessao((s) => _net.acaoMapeada(s, 'get_vod_streams', mapearFilmes, pastaTemp: pastaTemp));
 
-  Future<List<SerieItem>> series() async {
-    final t = await _getTexto({'action': 'get_series'});
-    return Isolate.run(() => mapearSeries(decodificarJsonTolerante(t)));
-  }
+  Future<List<SerieItem>> series({Directory? pastaTemp}) =>
+      _comSessao((s) => _net.acaoMapeada(s, 'get_series', mapearSeries, pastaTemp: pastaTemp));
 
   static List<CanalItem> mapearCanais(Object? dados) {
     final lista = xLista(dados);
@@ -483,16 +479,16 @@ class XtreamClient {
 
   // URLs de reprodução ---------------------------------------------------
   String urlAoVivo(String id, {String formato = 'ts'}) =>
-      '${cred.servidor}/live/${_e(cred.usuario)}/${_e(cred.senha)}/$id.$formato';
+      '$base/live/${_e(cred.usuario)}/${_e(cred.senha)}/$id.$formato';
 
   String urlFilme(String id, String? extensao) =>
-      '${cred.servidor}/movie/${_e(cred.usuario)}/${_e(cred.senha)}/$id.${extensao ?? 'mp4'}';
+      '$base/movie/${_e(cred.usuario)}/${_e(cred.senha)}/$id.${extensao ?? 'mp4'}';
 
   String urlEpisodio(String id, String? extensao) =>
-      '${cred.servidor}/series/${_e(cred.usuario)}/${_e(cred.senha)}/$id.${extensao ?? 'mp4'}';
+      '$base/series/${_e(cred.usuario)}/${_e(cred.senha)}/$id.${extensao ?? 'mp4'}';
 
   String get urlXmltv =>
-      '${cred.servidor}/xmltv.php?username=${Uri.encodeQueryComponent(cred.usuario)}'
+      '$base/xmltv.php?username=${Uri.encodeQueryComponent(cred.usuario)}'
       '&password=${Uri.encodeQueryComponent(cred.senha)}';
 
   static String _e(String s) => Uri.encodeComponent(s);

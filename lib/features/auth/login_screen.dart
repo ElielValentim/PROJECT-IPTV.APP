@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/errors.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/versao.dart';
 import '../../core/tv/tv_text_field.dart';
 import '../../data/supabase/acesso_controller.dart';
 import '../../data/supabase/auth_repository.dart';
@@ -98,6 +99,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         OutlinedButton(
           onPressed: _enviando ? null : () => context.push(Rotas.cadastro),
           child: const Text('Criar conta'),
+        ),
+        const SizedBox(height: 16),
+        Text(
+          AppVersao.rotulo,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: AppColors.mu, fontSize: 12),
         ),
       ],
     );

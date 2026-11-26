@@ -172,7 +172,7 @@ Future<void> _matriz(ClienteHttpLista http, EntradaXtream ent, String m3uUrl) as
       linha('| `${e.key}` | ${UserAgents.rotulo(ua)} | ${res.colunas} |');
       amostras.putIfAbsent('${res.tipo}', () => '${e.key} / ${UserAgents.rotulo(ua)}: ${res.inicio}');
       serverInfo ??= res.serverInfo;
-      await Future<void>.delayed(const Duration(milliseconds: 400));
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
     }
   }
   linha();
@@ -208,7 +208,7 @@ Future<void> _matriz(ClienteHttpLista http, EntradaXtream ent, String m3uUrl) as
     for (final ua in [UserAgents.app(_versaoApp), UserAgents.smarters]) {
       final res = await _testar(http, endpoints['player_api.php']!(a), ua);
       linha('| `${a.toString()}` | ${UserAgents.rotulo(ua)} | ${res.colunas} |');
-      await Future<void>.delayed(const Duration(milliseconds: 400));
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
     }
   }
   linha();
@@ -232,7 +232,7 @@ Future<void> _matriz(ClienteHttpLista http, EntradaXtream ent, String m3uUrl) as
     for (final ua in uas) {
       final res = await _testar(http, Uri.parse(m3uUrl), ua);
       linha('| ${UserAgents.rotulo(ua)} | ${res.colunas} |');
-      await Future<void>.delayed(const Duration(milliseconds: 400));
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
     }
     linha();
   }
@@ -276,7 +276,7 @@ Future<_Res> _testar(ClienteHttpLista http, Uri url, String ua) async {
     final r = await http.get(
       url,
       userAgent: ua,
-      timeoutResposta: const Duration(seconds: 30),
+      timeoutResposta: const Duration(seconds: 120),
       timeoutInatividade: const Duration(seconds: 30),
       maxBytes: 256 * 1024,
     );
@@ -324,7 +324,7 @@ Future<String> _curl(Uri url, String ua) async {
       '-s',
       '-L',
       '--max-redirs', '5',
-      '--max-time', '40',
+      '--max-time', '150',
       '-r', '0-65535',
       '-o', Platform.isWindows ? 'NUL' : '/dev/null',
       '-w', 'HTTP %{http_code} • %{num_redirects} redir • %{size_download} bytes • %{content_type} • %{time_total}s',

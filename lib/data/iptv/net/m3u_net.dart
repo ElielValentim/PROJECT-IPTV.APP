@@ -91,8 +91,10 @@ class M3uNet {
         r = await http.get(
           u,
           userAgent: ua,
-          timeoutResposta: const Duration(seconds: 60),
-          timeoutInatividade: const Duration(seconds: 60),
+          // Painéis XUI geram listas grandes na hora: o primeiro byte pode
+          // levar mais de 1 minuto (medido: 82 s numa lista de 141 MB).
+          timeoutResposta: const Duration(seconds: 240),
+          timeoutInatividade: const Duration(seconds: 90),
           destino: destino,
           inicioRange: inicio,
           progresso: (rec, total) {
@@ -118,6 +120,12 @@ class M3uNet {
           '${r.tempo.inMilliseconds} ms${r.redirecionamentos.isEmpty ? '' : ' • ${r.redirecionamentos.length} redirecionamento(s)'}'
           '${r.incompleta ? ' • conexão caiu' : ''}');
 
+      // Cloudflare 520–524: origem lenta; na nova tentativa a lista costuma vir do cache.
+      if (r.status >= 520 && r.status <= 524 && tentativa < 3) {
+        log('${UserAgents.rotulo(ua)}: HTTP ${r.status} (Cloudflare), nova tentativa ${tentativa + 1}');
+        await Future<void>.delayed(Duration(seconds: 3 << tentativa));
+        continue;
+      }
       if (r.status >= 400 && r.status != 416) {
         final a = analisarCorpo(_inicio(destino), cabecalhos: r.cabecalhos);
         throw erroDoCorpo(a, r.status);

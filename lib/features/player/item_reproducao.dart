@@ -88,8 +88,13 @@ class FabricaReproducao {
             usuario: lista.usuario ?? '',
             senha: lista.senha ?? '',
           ),
+          uaDetectado: lista.uaDetectado,
+          baseDetectada: lista.baseDetectada,
         )
       : null;
+
+  /// Mesmo User-Agent usado na conexão com a lista (API/M3U).
+  String? get _ua => lista.uaEfetivo;
 
   ItemReproducao canal(CanalRow c) {
     final x = _x;
@@ -101,7 +106,7 @@ class FabricaReproducao {
       capa: c.logo,
       url: x?.urlAoVivo(c.extId, formato: formatoXtream) ?? c.url ?? '',
       urlAlternativa: x?.urlAoVivo(c.extId, formato: outro),
-      userAgent: c.userAgent,
+      userAgent: c.userAgent ?? _ua,
       referrer: c.referrer,
       epgChave: c.epgChave,
       numero: c.numero,
@@ -121,7 +126,7 @@ class FabricaReproducao {
           capa: c.logo,
           url: x?.urlAoVivo(c.extId, formato: formatoXtream) ?? c.url ?? '',
           urlAlternativa: x?.urlAoVivo(c.extId, formato: outro),
-          userAgent: c.userAgent,
+          userAgent: c.userAgent ?? _ua,
           referrer: c.referrer,
           epgChave: c.epgChave,
           numero: c.numero,
@@ -136,6 +141,7 @@ class FabricaReproducao {
     titulo: f.nome,
     capa: f.capa,
     url: _x?.urlFilme(f.extId, extensao ?? f.extensao) ?? f.url ?? '',
+    userAgent: _ua,
     extra: {'ext': extensao ?? f.extensao},
   );
 
@@ -147,6 +153,7 @@ class FabricaReproducao {
         subtitulo: 'T${e.temporada} E${e.numero} • ${e.titulo}',
         capa: e.capa ?? capaSerie,
         url: _x?.urlEpisodio(e.id, e.extensao) ?? e.url ?? '',
+        userAgent: _ua,
         extra: {
           'serieId': e.serieId,
           'serieNome': serieNome,

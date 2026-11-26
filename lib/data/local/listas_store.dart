@@ -23,6 +23,9 @@ class ListaConfig {
     this.epgUrl,
     this.caminhoArquivo,
     this.atualizadoEm,
+    this.userAgentManual,
+    this.uaDetectado,
+    this.baseDetectada,
   });
 
   final String id;
@@ -44,6 +47,55 @@ class ListaConfig {
 
   /// Última alteração no servidor (listas do admin).
   final DateTime? atualizadoEm;
+
+  /// User-Agent escolhido à mão nesta lista (`null` = automático).
+  final String? userAgentManual;
+
+  /// User-Agent que funcionou no último login (`''` = sem User-Agent).
+  final String? uaDetectado;
+
+  /// Endereço final do servidor depois dos redirecionamentos.
+  final String? baseDetectada;
+
+  /// UA usado em API, M3U, EPG e no player.
+  String? get uaEfetivo =>
+      (userAgentManual != null && userAgentManual!.trim().isNotEmpty) ? userAgentManual!.trim() : uaDetectado;
+
+  /// Grava o que foi descoberto na conexão (UA vencedor e endereço final).
+  ListaConfig comConexao({String? ua, String? base}) => ListaConfig(
+    id: id,
+    nome: nome,
+    tipo: tipo,
+    origem: origem,
+    servidor: servidor,
+    usuario: usuario,
+    senha: senha,
+    url: url,
+    epgUrl: epgUrl,
+    caminhoArquivo: caminhoArquivo,
+    atualizadoEm: atualizadoEm,
+    userAgentManual: userAgentManual,
+    uaDetectado: ua ?? uaDetectado,
+    baseDetectada: base ?? baseDetectada,
+  );
+
+  /// Troca o User-Agent manual (`null`/vazio = automático).
+  ListaConfig comUserAgentManual(String? ua) => ListaConfig(
+    id: id,
+    nome: nome,
+    tipo: tipo,
+    origem: origem,
+    servidor: servidor,
+    usuario: usuario,
+    senha: senha,
+    url: url,
+    epgUrl: epgUrl,
+    caminhoArquivo: caminhoArquivo,
+    atualizadoEm: atualizadoEm,
+    userAgentManual: (ua == null || ua.trim().isEmpty) ? null : ua.trim(),
+    uaDetectado: uaDetectado,
+    baseDetectada: baseDetectada,
+  );
 
   bool get doAdmin => origem == OrigemLista.admin;
 
@@ -74,6 +126,9 @@ class ListaConfig {
     epgUrl: epgUrl ?? this.epgUrl,
     caminhoArquivo: caminhoArquivo ?? this.caminhoArquivo,
     atualizadoEm: atualizadoEm,
+    userAgentManual: userAgentManual,
+    uaDetectado: uaDetectado,
+    baseDetectada: (servidor == null || servidor == this.servidor) ? baseDetectada : null,
   );
 
   Map<String, dynamic> toMap() => {
@@ -88,6 +143,9 @@ class ListaConfig {
     'epgUrl': epgUrl,
     'caminhoArquivo': caminhoArquivo,
     'atualizadoEm': atualizadoEm?.toIso8601String(),
+    'userAgentManual': userAgentManual,
+    'uaDetectado': uaDetectado,
+    'baseDetectada': baseDetectada,
   };
 
   factory ListaConfig.fromMap(Map<String, dynamic> m) => ListaConfig(
@@ -105,6 +163,9 @@ class ListaConfig {
     epgUrl: m['epgUrl'] as String?,
     caminhoArquivo: m['caminhoArquivo'] as String?,
     atualizadoEm: DateTime.tryParse((m['atualizadoEm'] as String?) ?? ''),
+    userAgentManual: m['userAgentManual'] as String?,
+    uaDetectado: m['uaDetectado'] as String?,
+    baseDetectada: m['baseDetectada'] as String?,
   );
 
   /// Linha da tabela `listas` do Supabase.
