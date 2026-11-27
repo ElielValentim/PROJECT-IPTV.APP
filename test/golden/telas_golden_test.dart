@@ -230,11 +230,11 @@ void main() {
           mensagem: 'O usuário @joao.silva está aguardando liberação do administrador.\n'
               'Assim que for liberado, o app entra sozinho, sem precisar fazer nada.',
           filhos: [
-            const LinhaInfo('Status', '● Aguardando liberação', corValor: VnCor.ambar),
+            const LinhaInfo('Status', 'Aguardando liberação', corValor: VnCor.ambar, ponto: true),
             const SizedBox(height: 12),
-            VnBotao(texto: 'Verificar agora', icone: Icons.refresh_rounded, primario: true, onTap: () {}),
+            Center(child: VnBotao(texto: 'Verificar agora', icone: Icons.refresh_rounded, primario: true, onTap: () {})),
             const SizedBox(height: 10),
-            VnBotao(texto: 'Sair', onTap: () {}),
+            Center(child: VnBotao(texto: 'Sair', onTap: () {})),
           ],
         ),
         tv: tv,

@@ -299,10 +299,13 @@ class _CartaoQr extends StatelessWidget {
 
 /// `.st-row` — linha "rótulo: valor" das telas de conta e mensalidade.
 class LinhaInfo extends StatelessWidget {
-  const LinhaInfo(this.rotulo, this.valor, {super.key, this.corValor});
+  const LinhaInfo(this.rotulo, this.valor, {super.key, this.corValor, this.ponto = false});
   final String rotulo;
   final String valor;
   final Color? corValor;
+
+  /// Bolinha colorida antes do valor ("● Aguardando liberação").
+  final bool ponto;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -312,6 +315,10 @@ class LinhaInfo extends StatelessWidget {
     child: Row(
       children: [
         Expanded(child: Text(rotulo, style: VnTipo.sora(13, cor: VnCor.mu))),
+        if (ponto) ...[
+          Container(width: 9, height: 9, decoration: BoxDecoration(color: corValor ?? Colors.white, shape: BoxShape.circle)),
+          const SizedBox(width: 7),
+        ],
         Flexible(
           child: Text(valor, textAlign: TextAlign.right, style: VnTipo.sora(13, peso: 600, cor: corValor ?? Colors.white)),
         ),

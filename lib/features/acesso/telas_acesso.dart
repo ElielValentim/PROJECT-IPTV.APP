@@ -65,7 +65,7 @@ class AguardandoScreen extends ConsumerWidget {
           ? 'Olá! Acabei de criar minha conta no VNEXUS TV.'
           : 'Olá! Acabei de criar minha conta no VNEXUS TV. Meu usuário é $usuario.',
       filhos: const [
-        LinhaInfo('Status', '● Aguardando liberação', corValor: VnCor.ambar),
+        LinhaInfo('Status', 'Aguardando liberação', corValor: VnCor.ambar, ponto: true),
         SizedBox(height: 12),
         _AcoesAcesso(),
       ],
