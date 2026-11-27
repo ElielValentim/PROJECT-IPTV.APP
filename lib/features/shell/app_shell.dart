@@ -47,12 +47,20 @@ class AppShell extends ConsumerWidget {
     for (var i = 0; i < itens.length; i++) {
       if (local.startsWith(itens[i].rota)) return i;
     }
+    // Detalhe de filme/série acende a aba correspondente.
+    if (local.startsWith('${Rotas.filme}/')) return itens.indexWhere((m) => m.rota == Rotas.filmes);
+    if (local.startsWith('${Rotas.serie}/')) return itens.indexWhere((m) => m.rota == Rotas.series);
     // Busca/Configurações/Guia no celular ficam no cabeçalho: nenhuma aba muda.
     if (local.startsWith(Rotas.guia)) return 1;
     return -1;
   }
 
   Future<void> _voltar(BuildContext context) async {
+    // Detalhe aberto por cima: Voltar volta para a tela anterior.
+    if (GoRouter.of(context).canPop()) {
+      GoRouter.of(context).pop();
+      return;
+    }
     if (!local.startsWith(Rotas.inicio)) {
       context.go(Rotas.inicio);
       return;

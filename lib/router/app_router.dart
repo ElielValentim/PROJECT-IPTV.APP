@@ -109,14 +109,6 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(path: Rotas.preparandoLista, pageBuilder: (_, s) => paginaFade(const PreparandoListaScreen(), s)),
       GoRoute(
-        path: '${Rotas.filme}/:id',
-        pageBuilder: (_, s) => paginaFade(FilmeDetalheScreen(id: s.pathParameters['id']!), s),
-      ),
-      GoRoute(
-        path: '${Rotas.serie}/:id',
-        pageBuilder: (_, s) => paginaFade(SerieDetalheScreen(id: s.pathParameters['id']!), s),
-      ),
-      GoRoute(
         path: '${Rotas.ajustes}/:secao',
         pageBuilder: (_, s) {
           final secao = SecaoConfig.values.where((e) => e.name == s.pathParameters['secao']).firstOrNull;
@@ -153,6 +145,14 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(path: Rotas.guia, pageBuilder: (_, _) => const NoTransitionPage(child: GuiaScreen())),
           GoRoute(path: Rotas.busca, pageBuilder: (_, _) => const NoTransitionPage(child: BuscaScreen())),
           GoRoute(path: Rotas.config, pageBuilder: (_, _) => const NoTransitionPage(child: ConfiguracoesScreen())),
+          GoRoute(
+            path: '${Rotas.filme}/:id',
+            pageBuilder: (_, s) => paginaFade(FilmeDetalheScreen(id: s.pathParameters['id']!), s),
+          ),
+          GoRoute(
+            path: '${Rotas.serie}/:id',
+            pageBuilder: (_, s) => paginaFade(SerieDetalheScreen(id: s.pathParameters['id']!), s),
+          ),
           GoRoute(path: Rotas.minhaLista, pageBuilder: (_, _) => const NoTransitionPage(child: MinhaListaScreen())),
         ],
       ),

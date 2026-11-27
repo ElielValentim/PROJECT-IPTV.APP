@@ -49,6 +49,10 @@ Future<void> prepararTela(WidgetTester t, {required bool tv}) async {
   await t.runAsync(carregarFontes);
   final tam = tv ? tamTv : tamCelular;
   VnRelogio.horaFixa = DateTime(2026, 11, 26, 21, 38);
+  // TV: foco do controle remoto visível; celular: toque (sem anel).
+  FocusManager.instance.highlightStrategy =
+      tv ? FocusHighlightStrategy.alwaysTraditional : FocusHighlightStrategy.alwaysTouch;
+  addTearDown(() => FocusManager.instance.highlightStrategy = FocusHighlightStrategy.automatic);
   t.view.devicePixelRatio = tv ? 1.0 : 2.0;
   t.view.physicalSize = Size(tam.width * t.view.devicePixelRatio, tam.height * t.view.devicePixelRatio);
   addTearDown(t.view.reset);

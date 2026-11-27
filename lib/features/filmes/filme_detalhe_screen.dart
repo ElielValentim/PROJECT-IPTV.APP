@@ -1,27 +1,32 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/device/device_profile.dart';
-import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_theme.dart';
 import '../../core/utils/texto.dart';
 import '../../core/widgets/comuns.dart';
 import '../../data/iptv/modelos.dart';
 import '../../data/local/catalogo_repository.dart';
 import '../../data/local/database.dart';
 import '../../data/local/listas_store.dart';
+import '../../router/rotas.dart';
+import '../conteudo/detalhe_view.dart';
 import '../conteudo/providers.dart';
+import '../conteudo/vn_dados.dart';
 import '../listas/listas_controller.dart';
 import '../player/abrir_player.dart';
 import '../player/logica_vod.dart';
 
 class DadosFilme {
-  const DadosFilme(this.filme, this.detalhe, this.progresso, this.favorito);
+  const DadosFilme(this.filme, this.detalhe, this.progresso, this.favorito, {this.similares = const []});
   final FilmeRow filme;
   final DetalheFilme? detalhe;
   final ProgressoRow? progresso;
   final bool favorito;
+
+  /// Mesma categoria ("Mais como este").
+  final List<FilmeRow> similares;
 }
 
 final dadosFilmeProvider = FutureProvider.autoDispose.family<DadosFilme?, String>((ref, id) async {
@@ -41,6 +46,7 @@ final dadosFilmeProvider = FutureProvider.autoDispose.family<DadosFilme?, String
     det,
     await repo.progresso(lista.id, 'filme:$id'),
     await repo.ehFavorito(lista.id, 'filme', id),
+    similares: (await repo.filmes(lista.id, categoriaId: f.categoriaId, limite: 10)).where((x) => x.extId != f.extId).take(8).toList(),
   );
 });
 
@@ -97,125 +103,35 @@ class _Conteudo extends ConsumerWidget {
         );
     final ano = d?.ano ?? f.ano;
     final nota = d?.nota ?? f.nota;
-
-    final info = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const FaixaGradiente(),
-        const SizedBox(height: 12),
-        Text(f.nome, style: AppText.unbounded(isTv ? 32 : 24, peso: 700, cor: Colors.white)),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 14,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            if (ano != null) Text('$ano', style: AppText.sora(14, cor: AppColors.mu)),
-            if (nota != null && nota > 0)
-              Row(mainAxisSize: MainAxisSize.min, children: [
-                const Icon(Icons.star_rounded, size: 16, color: AppColors.ambar),
-                Text(' ${nota.toStringAsFixed(1)}', style: AppText.sora(14, cor: AppColors.mu)),
-              ]),
-            if (d?.duracao != null) Text(formatarDuracaoCurta(d!.duracao!), style: AppText.sora(14, cor: AppColors.mu)),
-            if (d?.genero != null) Text(d!.genero!, style: AppText.sora(14, cor: AppColors.mu)),
-          ],
-        ),
-        const SizedBox(height: 22),
-        Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          children: [
-            FilledButton.icon(
-              autofocus: true,
-              onPressed: () => _assistir(context, ref),
-              icon: const Icon(Icons.play_arrow_rounded),
-              label: Text(continuar ? 'Continuar de ${formatarDuracao(Duration(milliseconds: p.posicaoMs))}' : 'Assistir'),
-            ),
-            OutlinedButton.icon(
-              onPressed: () async {
-                final lista = ref.read(listaAtivaProvider);
-                if (lista == null) return;
-                await ref.read(catalogoRepositoryProvider).alternarFavorito(lista.id, 'filme', f.extId);
-                ref.invalidate(dadosFilmeProvider(f.extId));
-              },
-              icon: Icon(dados.favorito ? Icons.favorite_rounded : Icons.add_rounded),
-              label: Text(dados.favorito ? 'Na minha lista' : 'Minha lista'),
-            ),
-            if (d?.trailer != null)
-              OutlinedButton.icon(
-                onPressed: () => abrirTrailer(context, d!.trailer!),
-                icon: const Icon(Icons.smart_display_outlined),
-                label: const Text('Trailer'),
-              ),
-          ],
-        ),
-        if (continuar) ...[
-          const SizedBox(height: 14),
-          SizedBox(
-            width: 320,
-            child: LinearProgressIndicator(
-              value: p.duracaoMs == 0 ? 0 : p.posicaoMs / p.duracaoMs,
-              minHeight: 4,
-              borderRadius: BorderRadius.circular(4),
-            ),
-          ),
-        ],
-        if (d?.sinopse != null) ...[
-          const SizedBox(height: 22),
-          Text(d!.sinopse!, style: AppText.sora(15, cor: AppColors.tx, altura: 1.55)),
-        ],
-        if (d?.elenco != null) ...[
-          const SizedBox(height: 14),
-          Text('Elenco: ${d!.elenco}', style: AppText.sora(13, cor: AppColors.mu, altura: 1.5)),
-        ],
-        if (d?.diretor != null) ...[
-          const SizedBox(height: 6),
-          Text('Direção: ${d!.diretor}', style: AppText.sora(13, cor: AppColors.mu)),
-        ],
+    final pos = p == null ? Duration.zero : Duration(milliseconds: p.posicaoMs);
+    return DetalheView(
+      serie: false,
+      tv: isTv,
+      titulo: f.nome,
+      capa: d?.capaFundo ?? f.capa,
+      ano: ano,
+      genero: d?.genero == null ? null : limparNomeCategoria(d!.genero!.split(RegExp(r'[,/]')).first),
+      infoExtra: d?.duracao == null ? null : vnDuracaoCurta(d!.duracao!),
+      nota: nota,
+      sinopse: d?.sinopse,
+      textoPrincipal: continuar ? 'Continuar de ${formatarDuracao(pos)}' : 'Assistir',
+      progressoPrincipal: continuar && p.duracaoMs > 0 ? p.posicaoMs / p.duracaoMs : null,
+      onPrincipal: () => _assistir(context, ref),
+      favorito: dados.favorito,
+      onFavoritar: () async {
+        final lista = ref.read(listaAtivaProvider);
+        if (lista == null) return;
+        await ref.read(catalogoRepositoryProvider).alternarFavorito(lista.id, 'filme', f.extId);
+        ref.invalidate(dadosFilmeProvider(f.extId));
+      },
+      onTrailer: d?.trailer == null ? null : () => abrirTrailer(context, d!.trailer!),
+      elenco: [for (final n in (d?.elenco ?? '').split(',')) if (n.trim().isNotEmpty) n.trim()].take(12).toList(),
+      diretor: d?.diretor,
+      similares: [
+        for (final x in dados.similares) SimilarDetalhe(id: x.extId, titulo: x.nome, capa: x.capa),
       ],
-    );
-
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        Opacity(opacity: 0.35, child: ImagemRede(url: d?.capaFundo ?? f.capa, nome: f.nome, larguraCache: 800)),
-        const DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.centerLeft,
-              end: Alignment.centerRight,
-              colors: [AppColors.bg, Color(0xE605040A), Color(0x9905040A)],
-            ),
-          ),
-        ),
-        SafeArea(
-          child: SingleChildScrollView(
-            padding: EdgeInsets.all(isTv ? 48 : 20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (!isTv)
-                  IconButton(onPressed: () => Navigator.of(context).maybePop(), icon: const Icon(Icons.arrow_back_rounded)),
-                Flex(
-                  direction: isTv ? Axis.horizontal : Axis.vertical,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(16),
-                      child: SizedBox(
-                        width: isTv ? 230 : 150,
-                        child: AspectRatio(aspectRatio: 2 / 3, child: ImagemRede(url: f.capa, nome: f.nome, larguraCache: 460)),
-                      ),
-                    ),
-                    SizedBox(width: isTv ? 40 : 0, height: isTv ? 0 : 20),
-                    if (isTv) Expanded(child: info) else info,
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
+      onSimilar: (x) => context.pushReplacement('${Rotas.filme}/${Uri.encodeComponent(x.id)}'),
+      onVoltar: () => Navigator.of(context).maybePop(),
     );
   }
 }

@@ -61,9 +61,13 @@ class _VnFocoState extends State<VnFoco> {
     return KeyEventResult.ignored;
   }
 
+  /// Controle remoto/teclado (`:focus-visible`); no toque o anel não aparece.
+  bool get _modoTeclado => FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+
   @override
   Widget build(BuildContext context) {
     final acc = vnAcc(context);
+    final anel = _focado && widget.anel && _modoTeclado;
     return Focus(
       focusNode: widget.focusNode,
       autofocus: widget.autofocus,
@@ -71,7 +75,8 @@ class _VnFocoState extends State<VnFoco> {
       onFocusChange: (f) {
         setState(() => _focado = f);
         widget.onFocusChange?.call(f);
-        if (f) {
+        // Só rola até o item quando o foco veio do controle/teclado (não do toque).
+        if (f && _modoTeclado) {
           Scrollable.ensureVisible(context, alignment: widget.alinhamento, duration: VnAnim.foco, curve: Curves.easeOut);
         }
       },
@@ -80,14 +85,14 @@ class _VnFocoState extends State<VnFoco> {
         onTap: widget.onTap,
         onLongPress: widget.onLongPress,
         child: AnimatedScale(
-          scale: _focado ? widget.escala : 1,
+          scale: anel ? widget.escala : 1,
           duration: VnAnim.foco,
           curve: Curves.easeOut,
           child: AnimatedContainer(
             duration: VnAnim.foco,
             decoration: BoxDecoration(borderRadius: BorderRadius.circular(widget.raio)),
             child: CustomPaint(
-              foregroundPainter: _focado && widget.anel ? _AnelFoco(acc, widget.raio) : null,
+              foregroundPainter: anel ? _AnelFoco(acc, widget.raio) : null,
               child: widget.child,
             ),
           ),

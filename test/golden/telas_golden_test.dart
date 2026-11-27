@@ -6,6 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:vnexus_tv/features/demo/dados_demo.dart';
 import 'package:vnexus_tv/features/ao_vivo/ao_vivo_screen.dart';
 import 'package:vnexus_tv/features/avisos/avisos.dart';
+import 'package:vnexus_tv/features/conteudo/detalhe_view.dart';
+import 'package:vnexus_tv/features/conteudo/vn_dados.dart';
+import 'package:vnexus_tv/features/filmes/vod_screen.dart';
 import 'package:vnexus_tv/features/inicio/inicio_screen.dart';
 import 'package:vnexus_tv/features/minha_lista/minha_lista_screen.dart';
 
@@ -55,6 +58,89 @@ void main() {
 
   for (final tv in [false, true]) {
     final nome = tv ? 'tv' : 'mobile';
+
+    for (final filme in [true, false]) {
+      testWidgets('$nome — ${filme ? 'Filmes' : 'Séries'}', (t) async {
+        await prepararTela(t, tv: tv);
+        final cats = filme ? DadosDemo.categoriasFilmes : DadosDemo.categoriasSeries;
+        final itens = filme
+            ? [for (final f in DadosDemo.filmes) ItemVod(f.extId, f.nome, f.capa, f.nota, f.ano, f.categoriaId)]
+            : [for (final s in DadosDemo.series) ItemVod(s.extId, s.nome, s.capa, s.nota, s.ano, s.categoriaId)];
+        await t.pumpWidget(appDemo(
+          comNavegacao(
+            VodView(
+              titulo: filme ? 'Filmes' : 'Séries',
+              filme: filme,
+              tv: tv,
+              autoplay: false,
+              categorias: [(catTodosVod, 'Todos'), ...cats.entries.map((e) => (e.key, e.value))],
+              categoria: catTodosVod,
+              itens: itens,
+              favoritos: filme ? DadosDemo.favoritosFilmes.map((e) => e.substring(0)).toSet() : DadosDemo.favoritosSeries,
+              destaques: [
+                if (filme)
+                  for (final f in DadosDemo.filmes.take(7)) vnDestaqueFilme(f, categoria: cats[f.categoriaId])
+                else
+                  for (final s in DadosDemo.series) vnDestaqueSerie(s, categoria: cats[s.categoriaId]),
+              ],
+              onBuscar: () {},
+              onPerfil: () {},
+            ),
+            tv: tv,
+            aba: filme ? 2 : 3,
+          ),
+          tv: tv,
+        ));
+        await assentar(t);
+        await expectLater(
+            find.byType(MaterialApp), matchesGoldenFile('capturas/$nome-${filme ? '11-filmes' : '12-series'}.png'));
+      });
+    }
+
+    testWidgets('$nome — Detalhes', (t) async {
+      await prepararTela(t, tv: tv);
+      final s = DadosDemo.series.first;
+      final eps = DadosDemo.episodios.where((e) => e.temporada == 1).toList();
+      await t.pumpWidget(appDemo(
+        comNavegacao(
+          DetalheView(
+            serie: true,
+            tv: tv,
+            titulo: s.nome,
+            ano: s.ano,
+            genero: 'Ficção',
+            infoExtra: '3 temporadas',
+            nota: s.nota,
+            sinopse: s.sinopse,
+            textoPrincipal: 'Continuar · T1:E4',
+            onPrincipal: () {},
+            onTrailer: () {},
+            favorito: true,
+            onFavoritar: () {},
+            temporadas: const [1, 2, 3],
+            temporada: 1,
+            episodios: [
+              for (final e in eps)
+                EpisodioDetalhe(
+                  numero: e.numero,
+                  titulo: e.titulo,
+                  sinopse: e.sinopse,
+                  duracao: Duration(seconds: e.duracaoSeg!),
+                  progresso: DadosDemo.progressoEpisodios['ep:${e.id}']?.$1 ?? 0,
+                  concluido: DadosDemo.progressoEpisodios['ep:${e.id}']?.$2 ?? false,
+                ),
+            ],
+            elenco: const ['Lia Moraes', 'Davi Nunes', 'Ana Ferraz', 'Caio Brandão', 'Rita Sol'],
+            onVoltar: () {},
+          ),
+          tv: tv,
+          aba: 3,
+        ),
+        tv: tv,
+      ));
+      await assentar(t);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('capturas/$nome-13-detalhes.png'));
+    });
 
     testWidgets('$nome — TV ao vivo', (t) async {
       await prepararTela(t, tv: tv);

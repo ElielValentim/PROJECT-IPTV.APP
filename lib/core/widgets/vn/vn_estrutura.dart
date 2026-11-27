@@ -52,10 +52,11 @@ class VnHeader extends StatelessWidget {
       child: Row(
         children: [
           if (titulo != null)
-            Flexible(child: Text(titulo!, maxLines: 1, overflow: TextOverflow.ellipsis, style: VnTipo.tituloTelaCel()))
-          else
+            Expanded(child: Text(titulo!, maxLines: 1, overflow: TextOverflow.ellipsis, style: VnTipo.tituloTelaCel()))
+          else ...[
             const LogoVnexus(altura: 36),
-          const Spacer(),
+            const Spacer(),
+          ],
           for (final e in extras) ...[e, const SizedBox(width: 10)],
           if (onBuscar != null) ...[
             VnIconButton(icone: Icons.search_rounded, onTap: onBuscar!, dica: 'Buscar'),

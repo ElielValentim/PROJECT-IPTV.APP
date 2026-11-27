@@ -255,6 +255,8 @@ class CatalogoRepository {
     int limite = 60,
     int deslocamento = 0,
     bool recentes = false,
+    /// `az` (nome) ou `nota` (maior primeiro). Vazio = ordem da lista.
+    String ordenar = '',
   }) {
     final q = db.select(db.filmes)..where((f) => f.listaId.equals(listaId));
     if (categoriaId != null) q.where((f) => f.categoriaId.equals(categoriaId));
@@ -263,6 +265,8 @@ class CatalogoRepository {
     }
     q
       ..orderBy([
+        if (ordenar == 'az') (f) => OrderingTerm.asc(f.nomeNorm),
+        if (ordenar == 'nota') (f) => OrderingTerm(expression: f.nota, mode: OrderingMode.desc, nulls: NullsOrder.last),
         if (recentes) (f) => OrderingTerm.desc(f.adicionadoEm),
         if (recentes) (f) => OrderingTerm.desc(f.ordem),
         if (!recentes) (f) => OrderingTerm.asc(f.ordem),
@@ -290,6 +294,8 @@ class CatalogoRepository {
     int limite = 60,
     int deslocamento = 0,
     bool recentes = false,
+    /// `az` (nome) ou `nota` (maior primeiro). Vazio = ordem da lista.
+    String ordenar = '',
   }) {
     final q = db.select(db.series)..where((s) => s.listaId.equals(listaId));
     if (categoriaId != null) q.where((s) => s.categoriaId.equals(categoriaId));
@@ -298,6 +304,8 @@ class CatalogoRepository {
     }
     q
       ..orderBy([
+        if (ordenar == 'az') (s) => OrderingTerm.asc(s.nomeNorm),
+        if (ordenar == 'nota') (s) => OrderingTerm(expression: s.nota, mode: OrderingMode.desc, nulls: NullsOrder.last),
         if (recentes) (s) => OrderingTerm.desc(s.adicionadoEm),
         if (recentes) (s) => OrderingTerm.desc(s.ordem),
         if (!recentes) (s) => OrderingTerm.asc(s.ordem),
