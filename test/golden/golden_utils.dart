@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -49,6 +48,7 @@ Future<void> prepararTela(WidgetTester t, {required bool tv}) async {
   // Leitura de arquivo real precisa sair do relógio falso do teste.
   await t.runAsync(carregarFontes);
   final tam = tv ? tamTv : tamCelular;
+  VnRelogio.horaFixa = DateTime(2026, 11, 26, 21, 38);
   t.view.devicePixelRatio = tv ? 1.0 : 2.0;
   t.view.physicalSize = Size(tam.width * t.view.devicePixelRatio, tam.height * t.view.devicePixelRatio);
   addTearDown(t.view.reset);

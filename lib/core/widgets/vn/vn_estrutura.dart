@@ -72,6 +72,9 @@ class VnHeader extends StatelessWidget {
 class VnRelogio extends StatefulWidget {
   const VnRelogio({super.key});
 
+  /// Hora fixa (testes de imagem).
+  static DateTime? horaFixa;
+
   @override
   State<VnRelogio> createState() => _VnRelogioState();
 }
@@ -97,7 +100,7 @@ class _VnRelogioState extends State<VnRelogio> {
 
   @override
   Widget build(BuildContext context) {
-    final a = _agora;
+    final a = VnRelogio.horaFixa ?? _agora;
     final hm = '${a.hour.toString().padLeft(2, '0')}:${a.minute.toString().padLeft(2, '0')}';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.end,
