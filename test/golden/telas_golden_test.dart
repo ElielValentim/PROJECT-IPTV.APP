@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:vnexus_tv/features/demo/dados_demo.dart';
 import 'package:vnexus_tv/features/ao_vivo/ao_vivo_screen.dart';
 import 'package:vnexus_tv/features/avisos/avisos.dart';
+import 'package:vnexus_tv/features/busca/busca_screen.dart';
+import 'package:vnexus_tv/features/configuracoes/configuracoes_screen.dart';
 import 'package:vnexus_tv/features/conteudo/detalhe_view.dart';
 import 'package:vnexus_tv/features/conteudo/vn_dados.dart';
 import 'package:vnexus_tv/features/filmes/vod_screen.dart';
@@ -140,6 +142,62 @@ void main() {
       ));
       await assentar(t);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('capturas/$nome-13-detalhes.png'));
+    });
+
+    testWidgets('$nome — Busca', (t) async {
+      await prepararTela(t, tv: tv);
+      await t.pumpWidget(appDemo(
+        comNavegacao(
+          BuscaView(
+            tv: tv,
+            controller: TextEditingController(),
+            populares: const ['Futebol', 'Eclipse 9', 'Notícias', 'Fronteira Zero', 'Infantil', 'Documentário'],
+            aoVivo: DadosDemo.canais.take(3).toList(),
+            agora: DadosDemo.agora(base),
+            agoraRef: base,
+            onPerfil: () {},
+          ),
+          tv: tv,
+          aba: tv ? 5 : -1,
+        ),
+        tv: tv,
+      ));
+      await assentar(t);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('capturas/$nome-16-busca.png'));
+    });
+
+    testWidgets('$nome — Configurações', (t) async {
+      await prepararTela(t, tv: tv);
+      await t.pumpWidget(appDemo(
+        comNavegacao(
+          ConfiguracoesView(
+            tv: tv,
+            secao: SecaoConfig.conta,
+            onSecao: (_) {},
+            onBuscar: () {},
+            corpo: ContaView(
+              tv: tv,
+              usuario: 'joao.silva',
+              nome: 'João Silva',
+              status: 'ATIVO',
+              plano: 'Mensal',
+              vencimento: '28/11',
+              venceTexto: 'vence em 3 dias',
+              telasEmUso: 1,
+              telas: 2,
+              listas: 2,
+              aparelhos: const [('TV da Sala · Android TV', 'Este aparelho · agora', true), ('Celular · Android', 'Último acesso ontem, 21:40', false)],
+              onRenovar: () {},
+              onSair: () {},
+            ),
+          ),
+          tv: tv,
+          aba: tv ? 7 : -1,
+        ),
+        tv: tv,
+      ));
+      await assentar(t);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('capturas/$nome-18-configuracoes.png'));
     });
 
     testWidgets('$nome — TV ao vivo', (t) async {

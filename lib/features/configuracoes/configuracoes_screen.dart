@@ -12,6 +12,7 @@ import '../../core/tv/focus_card.dart';
 import '../../core/tv/tv_text_field.dart';
 import '../../core/widgets/comuns.dart';
 import '../../core/widgets/suporte_whatsapp.dart';
+import '../../core/widgets/vn/vn.dart';
 import '../../data/iptv/modelos.dart';
 import '../../data/local/catalogo_repository.dart';
 import '../../data/local/listas_store.dart';
@@ -27,104 +28,215 @@ import '../../data/iptv/net/http_lista.dart';
 import '../listas/diagnostico_screen.dart';
 import '../listas/listas_controller.dart';
 
-/// Seções das configurações (cada uma abre em tela própria).
+/// Seções das configurações (abas, como `V.settings` do protótipo).
 enum SecaoConfig {
-  conta('Minha conta', Icons.person_rounded),
-  listas('Minhas listas', Icons.playlist_play_rounded),
-  guia('Guia de programação', Icons.grid_view_rounded),
-  player('Player', Icons.play_circle_outline_rounded),
-  parental('Controle parental', Icons.shield_outlined),
-  aparencia('Aparência', Icons.palette_outlined),
-  idioma('Idioma', Icons.translate_rounded),
-  sobre('Sobre', Icons.info_outline_rounded);
+  conta('Minha conta', Icons.person_outline_rounded, 'Seu acesso ao VNEXUS TV, liberado pelo administrador.'),
+  listas('Listas', Icons.format_list_bulleted_rounded, 'Listas enviadas pelo administrador e as suas.'),
+  guia('Guia EPG', Icons.event_note_outlined, 'Fonte e fuso do guia de programação.'),
+  player('Player', Icons.play_arrow_rounded, 'Ajustes de reprodução.'),
+  parental('Controle parental', Icons.shield_outlined, 'Proteja categorias e conteúdo adulto com PIN.'),
+  aparencia('Aparência', Icons.palette_outlined, 'Cor de destaque e animações.'),
+  idioma('Idioma', Icons.language_rounded, 'Idioma do app.'),
+  sobre('Sobre', Icons.info_outline_rounded, 'Versão e suporte.');
 
-  const SecaoConfig(this.titulo, this.icone);
+  const SecaoConfig(this.titulo, this.icone, this.descricao);
   final String titulo;
   final IconData icone;
+  final String descricao;
 }
 
+final _secaoConfigProvider = StateProvider<SecaoConfig>((ref) => SecaoConfig.conta);
+
 class ConfiguracoesScreen extends ConsumerWidget {
-  const ConfiguracoesScreen({super.key});
+  const ConfiguracoesScreen({super.key, this.inicial});
+  final SecaoConfig? inicial;
+
+  Widget _corpo(SecaoConfig secao) => switch (secao) {
+    SecaoConfig.conta => const _Conta(),
+    SecaoConfig.listas => const _Listas(),
+    SecaoConfig.guia => const _Guia(),
+    SecaoConfig.player => const _Player(),
+    SecaoConfig.parental => const _Parental(),
+    SecaoConfig.aparencia => const _Aparencia(),
+    SecaoConfig.idioma => const _Idioma(),
+    SecaoConfig.sobre => const _Sobre(),
+  };
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isTv = ref.watch(isTvProvider);
-    final destaque = Theme.of(context).colorScheme.primary;
-    return Scaffold(
-      appBar: isTv ? null : AppBar(title: const Text('Configurações')),
-      body: ListView(
-        padding: EdgeInsets.all(isTv ? 36 : 16),
-        children: [
-          if (isTv) ...[
-            Text('Configurações', style: Theme.of(context).textTheme.headlineMedium),
-            const SizedBox(height: 18),
-          ],
-          for (var i = 0; i < SecaoConfig.values.length; i++)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 5),
-              child: FocusCard(
-                escala: 1.02,
-                autofocus: isTv && i == 0,
-                corFundoFoco: destaque.withValues(alpha: 0.12),
-                onTap: () => context.push('${Rotas.ajustes}/${SecaoConfig.values[i].name}'),
-                child: Container(
-                  color: AppColors.card,
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-                  child: Row(children: [
-                    Icon(SecaoConfig.values[i].icone, color: destaque),
-                    const SizedBox(width: 16),
-                    Expanded(child: Text(SecaoConfig.values[i].titulo, style: AppText.sora(16, peso: 600, cor: AppColors.tx))),
-                    const Icon(Icons.chevron_right_rounded, color: AppColors.mu),
-                  ]),
-                ),
-              ),
-            ),
-        ],
-      ),
+    final tv = ref.watch(isTvProvider);
+    if (inicial != null && ref.read(_secaoConfigProvider) != inicial) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => ref.read(_secaoConfigProvider.notifier).state = inicial!);
+    }
+    final secao = ref.watch(_secaoConfigProvider);
+    void escolher(SecaoConfig s) => ref.read(_secaoConfigProvider.notifier).state = s;
+    return ConfiguracoesView(
+      tv: tv,
+      secao: secao,
+      onSecao: escolher,
+      onBuscar: () => context.go(Rotas.busca),
+      corpo: _corpo(secao),
     );
   }
 }
 
-/// Tela de uma seção das configurações.
-class SecaoConfigScreen extends ConsumerWidget {
-  const SecaoConfigScreen({super.key, required this.secao});
+/// Parte visual das Configurações (abas + corpo) — usada também nas capturas.
+class ConfiguracoesView extends StatelessWidget {
+  const ConfiguracoesView({super.key, required this.secao, required this.onSecao, required this.corpo, this.tv = false, this.onBuscar});
   final SecaoConfig secao;
+  final ValueChanged<SecaoConfig> onSecao;
+  final Widget corpo;
+  final bool tv;
+  final VoidCallback? onBuscar;
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final isTv = ref.watch(isTvProvider);
-    final corpo = switch (secao) {
-      SecaoConfig.conta => const _Conta(),
-      SecaoConfig.listas => const _Listas(),
-      SecaoConfig.guia => const _Guia(),
-      SecaoConfig.player => const _Player(),
-      SecaoConfig.parental => const _Parental(),
-      SecaoConfig.aparencia => const _Aparencia(),
-      SecaoConfig.idioma => const _Idioma(),
-      SecaoConfig.sobre => const _Sobre(),
-    };
-    return Scaffold(
-      appBar: AppBar(title: Text(secao.titulo)),
-      body: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 820),
-          child: FocusTraversalGroup(
-            child: ListView(padding: EdgeInsets.all(isTv ? 32 : 16), children: [corpo]),
-          ),
+  Widget _botaoSecao(BuildContext context, SecaoConfig s, {bool autofocus = false}) {
+    final acc = vnAcc(context);
+    final on = s == secao;
+    return VnFoco(
+      raio: 14,
+      autofocus: autofocus,
+      onTap: () => onSecao(s),
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: tv ? 16 : 13, vertical: tv ? 13 : 9),
+        decoration: BoxDecoration(color: on ? VnCor.card : Colors.transparent, borderRadius: BorderRadius.circular(14)),
+        child: Row(
+          mainAxisSize: tv ? MainAxisSize.max : MainAxisSize.min,
+          children: [
+            Icon(s.icone, size: 20, color: on ? acc : VnCor.catTx),
+            const SizedBox(width: 12),
+            Text(s.titulo, style: VnTipo.sora(tv ? 14 : 12.5, peso: on ? 600 : 400, cor: on ? Colors.white : VnCor.catTx)),
+          ],
         ),
       ),
     );
   }
+
+  Widget _cabecalhoSecao() => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(secao.titulo, style: VnTipo.unbounded(19, peso: 700)),
+      const SizedBox(height: 6),
+      Text(secao.descricao, style: VnTipo.sora(13, cor: VnCor.mu)),
+      const SizedBox(height: 20),
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    if (!tv) {
+      return ListView(
+        padding: const EdgeInsets.only(bottom: 30),
+        children: [
+          VnHeader(titulo: 'Configurações', onBuscar: onBuscar),
+          SizedBox(
+            height: 46,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: VnEsp.lateralCel),
+              itemCount: SecaoConfig.values.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 4),
+              itemBuilder: (_, i) => Center(child: _botaoSecao(context, SecaoConfig.values[i])),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: VnEsp.lateralCel),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [_cabecalhoSecao(), corpo]),
+          ),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const VnHeader(titulo: 'Configurações', tv: true),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(VnEsp.lateralTv, 0, VnEsp.lateralTv, 0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 250,
+                  child: FocusTraversalGroup(
+                    child: ListView(
+                      children: [
+                        for (final s in SecaoConfig.values)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: _botaoSecao(context, s, autofocus: s == secao),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 26),
+                Expanded(
+                  child: FocusTraversalGroup(
+                    child: ListView(
+                      padding: const EdgeInsets.only(bottom: 30, right: 6),
+                      children: [_cabecalhoSecao(), corpo],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
-Widget _cartao(List<Widget> filhos) => Card(
-  child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: filhos)),
+/// Rota antiga `/ajustes/:secao`: abre as Configurações já na seção.
+class SecaoConfigScreen extends StatelessWidget {
+  const SecaoConfigScreen({super.key, required this.secao});
+  final SecaoConfig secao;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(body: SafeArea(child: ConfiguracoesScreen(inicial: secao)));
+}
+
+/// Cartão das seções (`.st-card` / `.srow`).
+Widget _cartao(List<Widget> filhos) => Container(
+  margin: const EdgeInsets.only(bottom: 8),
+  padding: const EdgeInsets.all(18),
+  decoration: BoxDecoration(
+    borderRadius: BorderRadius.circular(22),
+    gradient: const LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: [Color(0x14FFFFFF), Color(0x06FFFFFF)],
+    ),
+    border: Border.all(color: VnCor.linha),
+  ),
+  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: filhos),
 );
 
+/// Rótulo de grupo (`APARELHOS CONECTADOS`).
 Widget _titulo(String t) => Padding(
-  padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
-  child: Text(t, style: AppText.sora(13, peso: 700, cor: AppColors.mu)),
+  padding: const EdgeInsets.fromLTRB(0, 20, 0, 10),
+  child: Text(t.toUpperCase(), style: VnTipo.sora(11, peso: 500, cor: VnCor.mu, espacamento: 1.6)),
+);
+
+/// Selo com contorno colorido (`ATIVO`, `ESTE`).
+Widget _selo(String t, Color c) => Container(
+  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+  decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), border: Border.all(color: c, width: 1.5)),
+  child: Text(t, style: VnTipo.sora(11.5, peso: 700, cor: c)),
+);
+
+/// Bloco "Mensal / plano" do cartão da conta.
+Widget _bloco(String valor, String rotulo) => Container(
+  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+  decoration: BoxDecoration(color: const Color(0x40000000), borderRadius: BorderRadius.circular(14)),
+  child: Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(valor, maxLines: 1, overflow: TextOverflow.ellipsis, style: VnTipo.sora(17, peso: 700)),
+      Text(rotulo, style: VnTipo.sora(11.5, cor: VnCor.mu)),
+    ],
+  ),
 );
 
 // ---------------------------------------------------------------------------
@@ -140,12 +252,6 @@ class _Conta extends ConsumerWidget {
     _ => '—',
   };
 
-  String _mensalidade(String s) => switch (s) {
-    'em_dia' => 'Em dia',
-    'vencendo' => 'Vencendo',
-    _ => 'Vencida',
-  };
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final estado = ref.watch(acessoProvider);
@@ -153,6 +259,17 @@ class _Conta extends ConsumerWidget {
     final prefs = ref.read(sharedPrefsProvider);
     final nomeAparelho = prefs.getString('aparelho.nome') ?? ref.read(deviceProfileProvider).nomeSugerido;
 
+    final tv = ref.watch(isTvProvider);
+    final listas = ref.watch(listasProvider).listas.length;
+    String venceTexto() {
+      final d = estado.diasParaVencer;
+      if (info?.isAdmin ?? false) return 'administrador';
+      if (d == null) return 'vencimento';
+      if (d < 0) return 'vencida';
+      return d == 0 ? 'vence hoje' : 'vence em $d dia${d == 1 ? '' : 's'}';
+    }
+
+    final emUso = info?.aparelhos.where((a) => a.ativo).length ?? 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -161,30 +278,51 @@ class _Conta extends ConsumerWidget {
             const Text('Modo desenvolvedor: o app foi compilado sem o Supabase (env.json). '
                 'Login e controle de acesso estão desligados.'),
           ]),
-        if (info != null) ...[
-          _cartao([
-            LinhaInfo('Usuário', info.usuario ?? '—'),
-            LinhaInfo('Nome', info.nome ?? '—'),
-            LinhaInfo('Status', info.isAdmin ? 'Administrador' : _status(info.statusPerfil)),
-            LinhaInfo('Plano', info.planoNome ?? '—'),
-            LinhaInfo('Vencimento', formatarData(info.vencimento)),
-            LinhaInfo('Mensalidade', _mensalidade(info.statusMensalidade)),
-            LinhaInfo('Telas permitidas', '${info.telasPermitidas}'),
-            if (estado.offline) const LinhaInfo('Conexão com o servidor', 'Sem conexão (modo offline)'),
-          ]),
-          _titulo('APARELHOS CONECTADOS'),
-          _cartao([
-            for (final a in info.aparelhos)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(a.plataforma == 'celular' || a.plataforma == 'ios' ? Icons.smartphone_rounded : Icons.tv_rounded),
-                title: Text(a.atual ? '${a.nome} (este aparelho)' : a.nome),
-                subtitle: Text('${a.plataformaRotulo} • ${a.ativo ? 'ativo' : 'desconectado'}'
-                    '${a.ultimoAcesso == null ? '' : ' • último acesso ${formatarData(a.ultimoAcesso!.toLocal())}'}'),
-              ),
-            if (info.aparelhos.isEmpty) const Text('Nenhum aparelho registrado.'),
-          ]),
-        ],
+        if (info != null)
+          ContaView(
+            tv: tv,
+            usuario: info.usuario ?? '—',
+            nome: info.nome,
+            admin: info.isAdmin,
+            status: info.isAdmin ? 'ADMIN' : _status(info.statusPerfil).toUpperCase(),
+            bloqueado: info.statusPerfil == 'bloqueado',
+            plano: info.planoNome ?? '—',
+            vencimento: info.vencimento == null
+                ? '—'
+                : '${info.vencimento!.day.toString().padLeft(2, '0')}/${info.vencimento!.month.toString().padLeft(2, '0')}',
+            venceTexto: venceTexto(),
+            telasEmUso: emUso,
+            telas: info.telasPermitidas,
+            listas: listas,
+            offline: estado.offline,
+            aparelhos: [
+              for (final a in info.aparelhos)
+                (
+                  '${a.nome} · ${a.plataformaRotulo}',
+                  a.atual
+                      ? 'Este aparelho · agora'
+                      : (a.ultimoAcesso == null ? (a.ativo ? 'ativo' : 'desconectado') : 'Último acesso ${formatarData(a.ultimoAcesso!.toLocal())}'),
+                  a.atual,
+                ),
+            ],
+            onRenovar: () => abrirWhatsappSuporte(context, ref),
+            onSair: estado.modoDesenvolvedor
+                ? null
+                : () async {
+                    final ok = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: const Text('Sair da conta?'),
+                        content: const Text('Você vai precisar entrar de novo com usuário e senha.'),
+                        actions: [
+                          TextButton(autofocus: true, onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+                          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Sair')),
+                        ],
+                      ),
+                    );
+                    if (ok == true) await ref.read(acessoProvider.notifier).sair();
+                  },
+          ),
         _titulo('ESTE APARELHO'),
         _cartao([
           LinhaInfo('Nome', nomeAparelho),
@@ -195,26 +333,6 @@ class _Conta extends ConsumerWidget {
             label: const Text('Renomear aparelho'),
           ),
         ]),
-        const SizedBox(height: 20),
-        if (!estado.modoDesenvolvedor)
-          FilledButton.icon(
-            onPressed: () async {
-              final ok = await showDialog<bool>(
-                context: context,
-                builder: (ctx) => AlertDialog(
-                  title: const Text('Sair da conta?'),
-                  content: const Text('Você vai precisar entrar de novo com usuário e senha.'),
-                  actions: [
-                    TextButton(autofocus: true, onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-                    FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Sair')),
-                  ],
-                ),
-              );
-              if (ok == true) await ref.read(acessoProvider.notifier).sair();
-            },
-            icon: const Icon(Icons.logout_rounded),
-            label: const Text('Sair da conta'),
-          ),
       ],
     );
   }
@@ -847,6 +965,15 @@ class _Aparencia extends ConsumerWidget {
             ),
         ],
       ),
+      const SizedBox(height: 18),
+      VnLinhaConfig(
+        titulo: 'Reduzir animações',
+        subtitulo: DeviceProfile.aparelhoFraco
+            ? 'Ligado automaticamente: este aparelho tem pouca memória. Troca o carrossel 3D por um deslize simples.'
+            : 'Troca o carrossel 3D por um deslize simples (recomendado em TV Box fraca).',
+        valor: s.reduzirAnimacoes,
+        onChanged: (v) => ref.read(settingsProvider.notifier).atualizar(s.copyWith(reduzirAnimacoes: v)),
+      ),
     ]);
   }
 }
@@ -886,6 +1013,111 @@ class _Sobre extends ConsumerWidget {
         _cartao([Text(AppConst.avisoLegal, style: AppText.sora(14, cor: AppColors.tx, altura: 1.5))]),
         const SizedBox(height: 16),
         const Center(child: SuporteWhatsapp()),
+      ],
+    );
+  }
+}
+
+
+/// Cartão "Minha conta" + aparelhos conectados (parte visual, sem provedores).
+class ContaView extends StatelessWidget {
+  const ContaView({
+    super.key,
+    required this.usuario,
+    required this.status,
+    required this.plano,
+    required this.vencimento,
+    required this.venceTexto,
+    required this.telasEmUso,
+    required this.telas,
+    required this.listas,
+    this.nome,
+    this.admin = false,
+    this.bloqueado = false,
+    this.offline = false,
+    this.aparelhos = const [],
+    this.onRenovar,
+    this.onSair,
+    this.tv = false,
+  });
+
+  final String usuario;
+  final String? nome;
+  final bool admin;
+  final String status;
+  final bool bloqueado;
+  final String plano;
+  final String vencimento;
+  final String venceTexto;
+  final int telasEmUso;
+  final int telas;
+  final int listas;
+  final bool offline;
+
+  /// (título, subtítulo, este aparelho)
+  final List<(String, String, bool)> aparelhos;
+  final VoidCallback? onRenovar;
+  final VoidCallback? onSair;
+  final bool tv;
+
+  @override
+  Widget build(BuildContext context) {
+    const verde = Color(0xFF34D399);
+    final blocos = [
+      _bloco(plano, 'plano'),
+      _bloco(vencimento, venceTexto),
+      _bloco('$telasEmUso / $telas', 'telas em uso'),
+      _bloco('$listas', listas == 1 ? 'lista' : 'listas'),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _cartao([
+          Row(
+            children: [
+              VnAvatar(letra: usuario.isEmpty ? 'P' : usuario.substring(0, 1), tamanho: tv ? 56 : 48),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('@$usuario', style: VnTipo.sora(tv ? 17 : 15, peso: 700)),
+                    Text(
+                      [if (nome != null && nome!.isNotEmpty) nome!, admin ? 'administrador' : 'liberado pelo administrador'].join(' · '),
+                      style: VnTipo.sora(12.5, cor: VnCor.mu),
+                    ),
+                  ],
+                ),
+              ),
+              _selo(status, bloqueado ? VnCor.erro : verde),
+            ],
+          ),
+          const SizedBox(height: 14),
+          LayoutBuilder(
+            builder: (context, c) {
+              final colunas = c.maxWidth > 560 ? 4 : 2;
+              final w = (c.maxWidth - 10 * (colunas - 1)) / colunas;
+              return Wrap(spacing: 10, runSpacing: 10, children: [for (final b in blocos) SizedBox(width: w, child: b)]);
+            },
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              if (!admin && onRenovar != null) VnBotao(texto: 'Renovar mensalidade', primario: true, pequeno: true, onTap: onRenovar!),
+              if (onSair != null) VnBotao(texto: 'Sair da conta', pequeno: true, onTap: onSair!),
+            ],
+          ),
+          if (offline) ...[
+            const SizedBox(height: 10),
+            Text('Sem conexão com o servidor (modo offline).', style: VnTipo.sora(12, cor: VnCor.mu)),
+          ],
+        ]),
+        _titulo('Aparelhos conectados'),
+        for (final (t, sub, atual) in aparelhos)
+          VnLinhaConfig(titulo: t, subtitulo: sub, direita: atual ? _selo('ESTE', verde) : null),
+        if (aparelhos.isEmpty) Text('Nenhum aparelho registrado.', style: VnTipo.sora(13, cor: VnCor.mu)),
       ],
     );
   }

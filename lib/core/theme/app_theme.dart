@@ -216,15 +216,14 @@ ThemeData construirTema(Color destaque) {
       selectedTileColor: destaque.withValues(alpha: 0.10),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
     ),
+    // `.tg` do protótipo: bolinha branca, trilho na cor de destaque quando ligado.
     switchTheme: SwitchThemeData(
-      thumbColor: WidgetStateProperty.resolveWith(
-        (s) => s.contains(WidgetState.selected) ? destaque : AppColors.mu,
-      ),
+      thumbColor: const WidgetStatePropertyAll(Colors.white),
       trackColor: WidgetStateProperty.resolveWith(
-        (s) => s.contains(WidgetState.selected)
-            ? destaque.withValues(alpha: 0.35)
-            : AppColors.card,
+        (s) => s.contains(WidgetState.selected) ? destaque : const Color(0x2EFFFFFF),
       ),
+      trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+      thumbIcon: const WidgetStatePropertyAll(null),
     ),
     checkboxTheme: CheckboxThemeData(
       fillColor: WidgetStateProperty.resolveWith(
