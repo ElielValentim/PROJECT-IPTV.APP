@@ -13,6 +13,7 @@ import 'core/device/device_profile.dart';
 import 'core/device/orientacao.dart';
 import 'core/env.dart';
 import 'core/theme/app_colors.dart';
+import 'data/local/preferencias_vod.dart';
 import 'data/local/preferences.dart';
 
 Future<void> main() async {
@@ -30,6 +31,8 @@ Future<void> main() async {
   MediaKit.ensureInitialized();
 
   final prefs = await SharedPreferences.getInstance();
+  // Novos padrões de fábrica aplicados uma única vez depois da atualização.
+  await migrarPreferencias(prefs);
   final perfil = await DeviceProfile.detectar();
 
   if (Env.supabaseConfigurado) {

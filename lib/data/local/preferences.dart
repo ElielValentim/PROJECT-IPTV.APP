@@ -39,14 +39,18 @@ class AppSettings {
     this.buffer = ModoBuffer.normal,
     this.formatoXtream = 'ts',
     this.proporcao = Proporcao.ajustar,
-    this.idiomaAudio = '',
+    this.idiomaAudio = idiomaAudioPadrao,
     this.idiomaLegenda = '',
     this.userAgent = '',
     this.fusoEpgHoras = 0,
     this.bloquearAdulto = true,
     this.previaComSom = false,
     this.reduzirAnimacoes = false,
+    this.previaAutomatica = true,
   });
+
+  /// Português (mpv `alang`).
+  static const idiomaAudioPadrao = 'por,pt,pob';
 
   final CorDestaque destaque;
   final ModoBuffer buffer;
@@ -66,6 +70,9 @@ class AppSettings {
   /// Troca o carrossel 3D por um deslize simples (padrão: ligado em aparelho fraco).
   final bool reduzirAnimacoes;
 
+  /// O canal em foco toca na prévia da TV ao vivo (depois de 0,8 s parado).
+  final bool previaAutomatica;
+
   AppSettings copyWith({
     CorDestaque? destaque,
     ModoBuffer? buffer,
@@ -78,6 +85,7 @@ class AppSettings {
     bool? bloquearAdulto,
     bool? previaComSom,
     bool? reduzirAnimacoes,
+    bool? previaAutomatica,
   }) => AppSettings(
     destaque: destaque ?? this.destaque,
     buffer: buffer ?? this.buffer,
@@ -90,6 +98,7 @@ class AppSettings {
     bloquearAdulto: bloquearAdulto ?? this.bloquearAdulto,
     previaComSom: previaComSom ?? this.previaComSom,
     reduzirAnimacoes: reduzirAnimacoes ?? this.reduzirAnimacoes,
+    previaAutomatica: previaAutomatica ?? this.previaAutomatica,
   );
 }
 
@@ -114,29 +123,42 @@ class SettingsController extends Notifier<AppSettings> {
       buffer: enumPor(ModoBuffer.values, 'buffer') ?? ModoBuffer.normal,
       formatoXtream: p.getString('${_p}formatoXtream') ?? 'ts',
       proporcao: enumPor(Proporcao.values, 'proporcao') ?? Proporcao.ajustar,
-      idiomaAudio: p.getString('${_p}idiomaAudio') ?? '',
+      idiomaAudio: p.getString('${_p}idiomaAudio') ?? AppSettings.idiomaAudioPadrao,
       idiomaLegenda: p.getString('${_p}idiomaLegenda') ?? '',
       userAgent: p.getString('${_p}userAgent') ?? '',
       fusoEpgHoras: p.getInt('${_p}fusoEpgHoras') ?? 0,
       bloquearAdulto: p.getBool('${_p}bloquearAdulto') ?? true,
       previaComSom: p.getBool('${_p}previaComSom') ?? false,
       reduzirAnimacoes: p.getBool('${_p}reduzirAnimacoes') ?? DeviceProfile.aparelhoFraco,
+      previaAutomatica: p.getBool('${_p}previaAutomatica') ?? true,
     );
   }
 
+  /// Grava só o que mudou (abrir uma tela de Configurações não grava nada).
   Future<void> atualizar(AppSettings novo) async {
+    final a = state;
     state = novo;
-    await _prefs.setString('${_p}destaque', novo.destaque.name);
-    await _prefs.setString('${_p}buffer', novo.buffer.name);
-    await _prefs.setString('${_p}formatoXtream', novo.formatoXtream);
-    await _prefs.setString('${_p}proporcao', novo.proporcao.name);
-    await _prefs.setString('${_p}idiomaAudio', novo.idiomaAudio);
-    await _prefs.setString('${_p}idiomaLegenda', novo.idiomaLegenda);
-    await _prefs.setString('${_p}userAgent', novo.userAgent);
-    await _prefs.setInt('${_p}fusoEpgHoras', novo.fusoEpgHoras);
-    await _prefs.setBool('${_p}bloquearAdulto', novo.bloquearAdulto);
-    await _prefs.setBool('${_p}previaComSom', novo.previaComSom);
-    await _prefs.setBool('${_p}reduzirAnimacoes', novo.reduzirAnimacoes);
+    final p = _prefs;
+    if (novo.destaque != a.destaque) await p.setString('${_p}destaque', novo.destaque.name);
+    if (novo.buffer != a.buffer) await p.setString('${_p}buffer', novo.buffer.name);
+    if (novo.formatoXtream != a.formatoXtream) await p.setString('${_p}formatoXtream', novo.formatoXtream);
+    if (novo.proporcao != a.proporcao) await p.setString('${_p}proporcao', novo.proporcao.name);
+    if (novo.idiomaAudio != a.idiomaAudio) await p.setString('${_p}idiomaAudio', novo.idiomaAudio);
+    if (novo.idiomaLegenda != a.idiomaLegenda) await p.setString('${_p}idiomaLegenda', novo.idiomaLegenda);
+    if (novo.userAgent != a.userAgent) await p.setString('${_p}userAgent', novo.userAgent);
+    if (novo.fusoEpgHoras != a.fusoEpgHoras) await p.setInt('${_p}fusoEpgHoras', novo.fusoEpgHoras);
+    if (novo.bloquearAdulto != a.bloquearAdulto) await p.setBool('${_p}bloquearAdulto', novo.bloquearAdulto);
+    if (novo.previaComSom != a.previaComSom) await p.setBool('${_p}previaComSom', novo.previaComSom);
+    if (novo.reduzirAnimacoes != a.reduzirAnimacoes) await p.setBool('${_p}reduzirAnimacoes', novo.reduzirAnimacoes);
+    if (novo.previaAutomatica != a.previaAutomatica) await p.setBool('${_p}previaAutomatica', novo.previaAutomatica);
+  }
+
+  /// "Restaurar padrões" das preferências de player gerais.
+  Future<void> restaurarPlayer() async {
+    for (final k in ['idiomaAudio', 'idiomaLegenda', 'previaAutomatica', 'previaComSom']) {
+      await _prefs.remove('$_p$k');
+    }
+    state = build();
   }
 }
 

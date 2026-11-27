@@ -772,57 +772,95 @@ class _FilmesESeries extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final lista = ref.watch(listaAtivaProvider);
     if (lista == null) return const SizedBox.shrink();
+    // Só lê: abrir esta tela não grava nada (grava apenas quando o usuário muda algo).
     final pv = ref.watch(preferenciasVodProvider(lista.id));
     final ctrl = ref.read(preferenciasVodProvider(lista.id).notifier);
+    final cfg = ref.watch(settingsProvider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _titulo('FILMES E SÉRIES'),
-        _cartao([
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Reproduzir o próximo episódio automaticamente'),
-            value: pv.autoProximo,
-            onChanged: (v) => ctrl.atualizar(pv.copyWith(autoProximo: v)),
+        _titulo('Filmes e séries'),
+        VnLinhaConfig(
+          titulo: 'Reproduzir o próximo episódio automaticamente',
+          subtitulo: 'No início dos créditos aparece o próximo episódio com contagem.',
+          valor: pv.autoProximo,
+          onChanged: (v) => ctrl.atualizar(pv.copyWith(autoProximo: v)),
+        ),
+        VnLinhaConfig(
+          titulo: 'Contagem do próximo episódio',
+          direita: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final c in const [5, 10, 15])
+                Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: VnChip(
+                    texto: '$c s',
+                    ativo: pv.contagem == c,
+                    onTap: pv.autoProximo ? () => ctrl.atualizar(pv.copyWith(contagem: c)) : null,
+                  ),
+                ),
+            ],
           ),
-          const SizedBox(height: 6),
-          Text('Contagem do próximo episódio', style: AppText.sora(13, cor: AppColors.mu)),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, children: [
-            for (final c in const [5, 10, 15])
-              ChoiceChip(
-                label: Text('$c s'),
-                selected: pv.contagem == c,
-                onSelected: pv.autoProximo ? (_) => ctrl.atualizar(pv.copyWith(contagem: c)) : null,
-              ),
-          ]),
-          const SizedBox(height: 6),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Pular aberturas automaticamente'),
-            subtitle: const Text('Só nas séries em que o app já aprendeu onde fica a abertura.'),
-            value: pv.pularAberturaAuto,
-            onChanged: (v) => ctrl.atualizar(pv.copyWith(pularAberturaAuto: v)),
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Perguntar "Ainda está assistindo?"'),
-            subtitle: const Text('Depois de 3 episódios seguidos sem usar o controle.'),
-            value: pv.perguntarAssistindo,
-            onChanged: (v) => ctrl.atualizar(pv.copyWith(perguntarAssistindo: v)),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: () async {
-              final n = await ref.read(catalogoRepositoryProvider).apagarMarcacoes(lista.id);
-              if (context.mounted) {
-                mostrarMensagem(context, n == 0 ? 'Nenhuma abertura aprendida ainda.' : 'Aberturas aprendidas apagadas.');
-              }
-            },
-            icon: const Icon(Icons.delete_sweep_outlined),
-            label: const Text('Apagar aberturas aprendidas'),
-          ),
-        ]),
+        ),
+        VnLinhaConfig(
+          titulo: 'Pular aberturas automaticamente',
+          subtitulo: 'Depois que você pula a abertura de uma série uma vez, o app pula sozinho nos próximos episódios.',
+          valor: pv.pularAberturaAuto,
+          onChanged: (v) => ctrl.atualizar(pv.copyWith(pularAberturaAuto: v, seriesSemPuloAuto: v ? const {} : null)),
+        ),
+        VnLinhaConfig(
+          titulo: 'Continuar de onde parou automaticamente',
+          subtitulo: 'Desligado, o app pergunta "Continuar ou começar do início?".',
+          valor: pv.retomarAuto,
+          onChanged: (v) => ctrl.atualizar(pv.copyWith(retomarAuto: v)),
+        ),
+        VnLinhaConfig(
+          titulo: 'Lembrar áudio e legenda por série',
+          subtitulo: 'A escolha feita num episódio vale para os próximos da mesma série.',
+          valor: pv.lembrarFaixas,
+          onChanged: (v) => ctrl.atualizar(pv.copyWith(lembrarFaixas: v)),
+        ),
+        VnLinhaConfig(
+          titulo: 'Perguntar "Ainda está assistindo?"',
+          subtitulo: 'Depois de 3 episódios seguidos sem usar o controle.',
+          valor: pv.perguntarAssistindo,
+          onChanged: (v) => ctrl.atualizar(pv.copyWith(perguntarAssistindo: v)),
+        ),
+        VnLinhaConfig(
+          titulo: 'Prévia automática dos canais',
+          subtitulo: 'Na TV ao vivo, o canal em foco toca na janelinha de prévia.',
+          valor: cfg.previaAutomatica,
+          onChanged: (v) => ref.read(settingsProvider.notifier).atualizar(cfg.copyWith(previaAutomatica: v)),
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            VnBotao(
+              texto: 'Restaurar padrões',
+              icone: Icons.restart_alt_rounded,
+              pequeno: true,
+              onTap: () async {
+                await ctrl.restaurar();
+                await ref.read(settingsProvider.notifier).restaurarPlayer();
+                if (context.mounted) mostrarMensagem(context, 'Padrões de fábrica restaurados.');
+              },
+            ),
+            VnBotao(
+              texto: 'Apagar aberturas aprendidas',
+              icone: Icons.delete_sweep_outlined,
+              pequeno: true,
+              onTap: () async {
+                final n = await ref.read(catalogoRepositoryProvider).apagarMarcacoes(lista.id);
+                if (context.mounted) {
+                  mostrarMensagem(context, n == 0 ? 'Nenhuma abertura aprendida ainda.' : 'Aberturas aprendidas apagadas.');
+                }
+              },
+            ),
+          ],
+        ),
       ],
     );
   }

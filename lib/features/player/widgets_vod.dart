@@ -754,3 +754,94 @@ class RippleSalto extends StatelessWidget {
     ),
   );
 }
+
+// ---------------------------------------------------------------------------
+// Padrões automáticos: "Começar do início" e "Abertura pulada · Voltar"
+// ---------------------------------------------------------------------------
+
+/// Botão discreto no canto (ex.: "Começar do início" depois da retomada automática).
+class BotaoDiscreto extends StatelessWidget {
+  const BotaoDiscreto({super.key, required this.rotulo, required this.onTap, this.icone});
+  final String rotulo;
+  final IconData? icone;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Colors.transparent,
+    child: InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        decoration: BoxDecoration(
+          color: const Color(0x9E0A0912),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0x59FFFFFF)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icone != null) ...[Icon(icone, size: 18, color: Colors.white), const SizedBox(width: 8)],
+            Text(rotulo, style: AppText.sora(13.5, peso: 600, cor: Colors.white)),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// "Abertura pulada · Voltar" — mostrado por 5 s depois do pulo automático.
+class AvisoPuloAutomatico extends StatefulWidget {
+  const AvisoPuloAutomatico({super.key, required this.onVoltar, this.focar = false});
+  final VoidCallback onVoltar;
+  final bool focar;
+
+  @override
+  State<AvisoPuloAutomatico> createState() => _AvisoPuloAutomaticoState();
+}
+
+class _AvisoPuloAutomaticoState extends State<AvisoPuloAutomatico> {
+  final _no = FocusNode(debugLabel: 'voltar-abertura');
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.focar) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _no.requestFocus();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _no.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
+    decoration: BoxDecoration(
+      color: const Color(0xC70A0912),
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: const Color(0xBFFFFFFF), width: 1.5),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Icon(Icons.fast_forward_rounded, size: 18, color: Colors.white),
+        const SizedBox(width: 8),
+        Text('Abertura pulada', style: AppText.sora(14, peso: 700, cor: Colors.white)),
+        const SizedBox(width: 10),
+        TextButton(
+          focusNode: _no,
+          onPressed: widget.onVoltar,
+          style: TextButton.styleFrom(foregroundColor: Colors.white, backgroundColor: const Color(0x26FFFFFF)),
+          child: const Text('Voltar'),
+        ),
+      ],
+    ),
+  );
+}

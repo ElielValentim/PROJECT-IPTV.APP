@@ -166,7 +166,11 @@ class _InicioScreenState extends ConsumerState<InicioScreen> {
     final tv = ref.watch(isTvProvider);
     final sync = ref.watch(syncProvider);
     final dados = ref.watch(dadosInicioProvider);
-    final aviso = ref.watch(avisoInicioProvider);
+    // Atualização automática em segundo plano: só avisa (discretamente) se falhar.
+    final avisoSync = sync.erro == null
+        ? null
+        : AvisoInicio(id: 'sync', titulo: 'Não foi possível atualizar a lista agora.', texto: 'O app tenta de novo mais tarde.');
+    final aviso = avisoSync ?? ref.watch(avisoInicioProvider);
     final reduzir = ref.watch(settingsProvider.select((s) => s.reduzirAnimacoes));
     final d = dados.value;
     if (d == null) {
@@ -190,10 +194,12 @@ class _InicioScreenState extends ConsumerState<InicioScreen> {
         tv: tv,
         aba: _aba,
         reduzirAnimacoes: reduzir,
-        sincronizando: sync.rodando ? (sync.progresso?.texto ?? 'Atualizando a lista…') : null,
+        sincronizando: null,
         aviso: aviso,
         onAba: (i) => setState(() => _aba = i),
-        onFecharAviso: aviso == null ? null : () => dispensarAvisoInicio(ref, aviso),
+        onFecharAviso: aviso == null
+            ? null
+            : () => aviso.id == 'sync' ? ref.read(syncProvider.notifier).limparErro() : dispensarAvisoInicio(ref, aviso),
         onRenovar: () => abrirWhatsappSuporte(context, ref),
         onBuscar: () => context.go(Rotas.busca),
         onPerfil: () => context.go(Rotas.config),

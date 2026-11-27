@@ -87,7 +87,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   ProgramaEpg? _proximo;
 
   // Filmes e séries (estilo Netflix) --------------------------------------
-  late final PreferenciasVod _pv;
+  late PreferenciasVod _pv;
   final _contador = ContadorAindaAssistindo();
   bool _aindaAssistindo = false;
   Timer? _timerAindaAssistindo;
@@ -101,6 +101,20 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   Trecho? _aberturaUsada;
   DateTime? _aberturaUsadaEm;
   bool _puladaAuto = false;
+
+  // Padrões automáticos (estilo Netflix)
+  String? _serieAnterior;
+
+  /// "Começar do início" por 6 s depois de retomar sozinho.
+  bool _mostrarDoInicio = false;
+  Timer? _timerDoInicio;
+
+  /// "Abertura pulada · Voltar" por 5 s depois do pulo automático.
+  Trecho? _aberturaPuladaAuto;
+  Timer? _timerPuloAuto;
+
+  /// Faixas da série a aplicar quando as faixas do episódio chegarem.
+  FaixasSerie? _faixasPendentes;
   bool _fimMostrado = false;
   bool _assistindoCreditos = false;
   bool _modoPos = false;
@@ -209,7 +223,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         _bufferDesde = v ? (_bufferDesde ?? DateTime.now()) : null;
         setState(() => _carregando = v);
       }),
-      s.tracks.listen((v) => setState(() => _faixas = v)),
+      s.tracks.listen((v) {
+        setState(() => _faixas = v);
+        _aplicarFaixasPendentes(v);
+      }),
       s.track.listen((v) => setState(() => _faixaAtual = v)),
       s.error.listen((e) {
         debugPrint('Player: erro de reprodução');
@@ -293,9 +310,25 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         _carregandoTitulo = true;
       }
     });
-    if (!alternativa && _velocidade != 1.0) {
+    // Velocidade vale só para o título; em séries, continua entre episódios da mesma sessão.
+    final mesmaSerie = i.tipo == TipoReproducao.episodio &&
+        i.extra['serieId'] != null &&
+        i.extra['serieId']?.toString() == _serieAnterior;
+    if (!alternativa && _velocidade != 1.0 && !mesmaSerie) {
       _velocidade = 1.0;
       _player.setRate(1.0);
+    }
+    if (!alternativa) {
+      _serieAnterior = i.tipo == TipoReproducao.episodio ? i.extra['serieId']?.toString() : null;
+      _timerDoInicio?.cancel();
+      _timerPuloAuto?.cancel();
+      _mostrarDoInicio = false;
+      _aberturaPuladaAuto = null;
+      // Áudio e legenda escolhidos antes nesta série.
+      final sid = i.extra['serieId']?.toString();
+      _faixasPendentes = (i.tipo == TipoReproducao.episodio && sid != null && _pv.lembrarFaixas)
+          ? ref.read(preferenciasVodProvider(widget.pedido.listaId).notifier).faixas(sid)
+          : null;
     }
     if (!i.aoVivo && !alternativa) await _carregarMarcacoes(i);
     _ultimoAvanco = DateTime.now();
@@ -315,9 +348,18 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           mounted &&
           RegrasProgresso.perguntarRetomar(Duration(milliseconds: p.posicaoMs), durSalva, credSalvo)) {
         final pos = Duration(milliseconds: p.posicaoMs);
-        final continuar = await _perguntarRetomar(pos);
-        if (!mounted) return;
-        if (continuar) inicio = pos;
+        if (_pv.retomarAuto) {
+          // Como na Netflix: retoma direto e oferece "Começar do início" por 6 s.
+          inicio = pos;
+          _mostrarDoInicio = true;
+          _timerDoInicio = Timer(const Duration(seconds: 6), () {
+            if (mounted) setState(() => _mostrarDoInicio = false);
+          });
+        } else {
+          final continuar = await _perguntarRetomar(pos);
+          if (!mounted) return;
+          if (continuar) inicio = pos;
+        }
       }
     }
 
@@ -570,10 +612,19 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
     final ab = _abertura;
     final s = v.inMilliseconds / 1000;
-    if (_pv.pularAberturaAuto && _ehSerie && !_puladaAuto && ab != null && s >= ab.inicio && s < ab.fim - 2) {
+    if (_ehSerie &&
+        !_puladaAuto &&
+        ab != null &&
+        _pv.puloAutomatico(_item.extra['serieId']?.toString()) &&
+        s >= ab.inicio &&
+        s < ab.fim - 2) {
       _puladaAuto = true;
       _player.seek(Duration(milliseconds: (ab.fim * 1000).round()));
-      _mostrarAviso('Abertura pulada');
+      setState(() => _aberturaPuladaAuto = ab);
+      _timerPuloAuto?.cancel();
+      _timerPuloAuto = Timer(const Duration(seconds: 5), () {
+        if (mounted) setState(() => _aberturaPuladaAuto = null);
+      });
     }
 
     final cred = _inicioCreditos;
@@ -609,6 +660,79 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       capa: prox.capa,
       extra: prox.extra,
     );
+  }
+
+  /// "Começar do início" (depois da retomada automática).
+  void _comecarDoInicio() {
+    _interagiu();
+    _timerDoInicio?.cancel();
+    setState(() => _mostrarDoInicio = false);
+    _player.seek(Duration.zero);
+  }
+
+  /// "Voltar" depois do pulo automático: desfaz e desliga o pulo só para esta série.
+  void _desfazerPuloAuto() {
+    final ab = _aberturaPuladaAuto;
+    _interagiu();
+    _timerPuloAuto?.cancel();
+    setState(() => _aberturaPuladaAuto = null);
+    if (ab != null) _player.seek(Duration(milliseconds: (ab.inicio * 1000).round()));
+    final sid = _item.extra['serieId']?.toString();
+    if (sid != null) {
+      ref.read(preferenciasVodProvider(widget.pedido.listaId).notifier).desligarPuloAutomatico(sid);
+      _pv = ref.read(preferenciasVodProvider(widget.pedido.listaId));
+    }
+    _mostrarAviso('Pulo automático desligado para esta série');
+  }
+
+  static String? _idFaixa(String id, String? idioma, String? titulo) {
+    if (id == 'no') return 'no';
+    if (id == 'auto') return null;
+    final l = (idioma ?? '').trim();
+    if (l.isNotEmpty) return 'lang:$l';
+    final t = (titulo ?? '').trim();
+    if (t.isNotEmpty) return 'title:$t';
+    return 'id:$id';
+  }
+
+  void _lembrarFaixa({AudioTrack? audio, SubtitleTrack? legenda}) {
+    final sid = _item.extra['serieId']?.toString();
+    if (!_ehSerie || sid == null || !_pv.lembrarFaixas) return;
+    final ctrl = ref.read(preferenciasVodProvider(widget.pedido.listaId).notifier);
+    final atual = ctrl.faixas(sid) ?? const FaixasSerie();
+    ctrl.salvarFaixas(
+      sid,
+      FaixasSerie(
+        audio: audio == null ? atual.audio : _idFaixa(audio.id, audio.language, audio.title),
+        legenda: legenda == null ? atual.legenda : _idFaixa(legenda.id, legenda.language, legenda.title),
+      ),
+    );
+  }
+
+  /// Aplica nos próximos episódios o áudio/legenda escolhidos antes na série.
+  void _aplicarFaixasPendentes(Tracks t) {
+    final f = _faixasPendentes;
+    if (f == null || (t.audio.length <= 2 && t.subtitle.length <= 2)) return;
+    _faixasPendentes = null;
+    bool bate(String? alvo, String id, String? idioma, String? titulo) => alvo != null && alvo == _idFaixa(id, idioma, titulo);
+    if (f.audio != null) {
+      for (final a in t.audio) {
+        if (bate(f.audio, a.id, a.language, a.title)) {
+          _player.setAudioTrack(a);
+          break;
+        }
+      }
+    }
+    if (f.legenda == 'no') {
+      _player.setSubtitleTrack(SubtitleTrack.no());
+    } else if (f.legenda != null) {
+      for (final l in t.subtitle) {
+        if (bate(f.legenda, l.id, l.language, l.title)) {
+          _player.setSubtitleTrack(l);
+          break;
+        }
+      }
+    }
   }
 
   void _mostrarFim() {
@@ -1022,8 +1146,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         faixas: _faixas,
         atual: _faixaAtual,
         proporcao: _proporcao,
-        onAudio: _player.setAudioTrack,
-        onLegenda: _player.setSubtitleTrack,
+        onAudio: (a) {
+          _lembrarFaixa(audio: a);
+          return _player.setAudioTrack(a);
+        },
+        onLegenda: (l) {
+          _lembrarFaixa(legenda: l);
+          return _player.setSubtitleTrack(l);
+        },
         onVideo: _player.setVideoTrack,
         onProporcao: (p) => setState(() => _proporcao = p),
         escalaLegenda: _escalaLegenda,
@@ -1073,7 +1203,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     }
     for (final t in [
       _timerControles, _timerAviso, _timerNumero, _timerNumeroCanal,
-      _timerReconexao, _vigia, _timerProgresso, _timerSono, _timerAindaAssistindo, _timerRipple,
+      _timerReconexao, _vigia, _timerProgresso, _timerSono, _timerAindaAssistindo, _timerRipple, _timerDoInicio, _timerPuloAuto,
     ]) {
       t?.cancel();
     }
@@ -1252,7 +1382,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     if (_item.aoVivo) return const [];
     final w = <Widget>[];
     final seg = _segmentoPular;
-    if (seg != null && !_bloqueado && !_aindaAssistindo) {
+    if (seg != null && !_bloqueado && !_aindaAssistindo && _aberturaPuladaAuto == null) {
       w.add(Positioned(
         right: _isTv ? 34 : 16,
         bottom: _controles ? (_isTv ? 150 : 120) : (_isTv ? 60 : 40),
@@ -1262,6 +1392,26 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           focar: _isTv && !_painelCanais,
           onTap: () => _pular(seg),
         ),
+      ));
+    }
+    if (_mostrarDoInicio && !_bloqueado && !_aindaAssistindo) {
+      w.add(Positioned(
+        left: _isTv ? 34 : 16,
+        bottom: _controles ? (_isTv ? 150 : 120) : (_isTv ? 60 : 40),
+        child: BotaoDiscreto(
+          key: const ValueKey('do-inicio'),
+          icone: Icons.replay_rounded,
+          rotulo: 'Começar do início',
+          onTap: _comecarDoInicio,
+        ),
+      ));
+    }
+    final pulada = _aberturaPuladaAuto;
+    if (pulada != null && !_bloqueado && !_aindaAssistindo) {
+      w.add(Positioned(
+        right: _isTv ? 34 : 16,
+        bottom: _controles ? (_isTv ? 150 : 120) : (_isTv ? 60 : 40),
+        child: AvisoPuloAutomatico(key: const ValueKey('pulo-auto'), onVoltar: _desfazerPuloAuto, focar: _isTv),
       ));
     }
     final n = _proximoIndice;
