@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/device/device_profile.dart';
 import '../../core/theme/app_colors.dart';
 
 /// Sobrescrito em `main.dart` com a instância real.
@@ -44,6 +45,7 @@ class AppSettings {
     this.fusoEpgHoras = 0,
     this.bloquearAdulto = true,
     this.previaComSom = false,
+    this.reduzirAnimacoes = false,
   });
 
   final CorDestaque destaque;
@@ -61,6 +63,9 @@ class AppSettings {
   final bool bloquearAdulto;
   final bool previaComSom;
 
+  /// Troca o carrossel 3D por um deslize simples (padrão: ligado em aparelho fraco).
+  final bool reduzirAnimacoes;
+
   AppSettings copyWith({
     CorDestaque? destaque,
     ModoBuffer? buffer,
@@ -72,6 +77,7 @@ class AppSettings {
     int? fusoEpgHoras,
     bool? bloquearAdulto,
     bool? previaComSom,
+    bool? reduzirAnimacoes,
   }) => AppSettings(
     destaque: destaque ?? this.destaque,
     buffer: buffer ?? this.buffer,
@@ -83,6 +89,7 @@ class AppSettings {
     fusoEpgHoras: fusoEpgHoras ?? this.fusoEpgHoras,
     bloquearAdulto: bloquearAdulto ?? this.bloquearAdulto,
     previaComSom: previaComSom ?? this.previaComSom,
+    reduzirAnimacoes: reduzirAnimacoes ?? this.reduzirAnimacoes,
   );
 }
 
@@ -113,6 +120,7 @@ class SettingsController extends Notifier<AppSettings> {
       fusoEpgHoras: p.getInt('${_p}fusoEpgHoras') ?? 0,
       bloquearAdulto: p.getBool('${_p}bloquearAdulto') ?? true,
       previaComSom: p.getBool('${_p}previaComSom') ?? false,
+      reduzirAnimacoes: p.getBool('${_p}reduzirAnimacoes') ?? DeviceProfile.aparelhoFraco,
     );
   }
 
@@ -128,6 +136,7 @@ class SettingsController extends Notifier<AppSettings> {
     await _prefs.setInt('${_p}fusoEpgHoras', novo.fusoEpgHoras);
     await _prefs.setBool('${_p}bloquearAdulto', novo.bloquearAdulto);
     await _prefs.setBool('${_p}previaComSom', novo.previaComSom);
+    await _prefs.setBool('${_p}reduzirAnimacoes', novo.reduzirAnimacoes);
   }
 }
 

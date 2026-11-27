@@ -3,8 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_theme.dart';
 import '../../data/local/preferences.dart';
 import '../../data/supabase/acesso_controller.dart';
 import '../../data/supabase/auth_repository.dart';
@@ -74,8 +72,70 @@ class AvisosController extends Notifier<List<Aviso>> {
 
 final avisosProvider = NotifierProvider<AvisosController, List<Aviso>>(AvisosController.new);
 
-/// Camada sobre o conteúdo: diálogo para avisos urgentes, faixa para info
-/// e faixa de vencimento próximo da mensalidade.
+/// Aviso mostrado na faixa do Início (`.notice` do protótipo).
+class AvisoInicio {
+  const AvisoInicio({required this.id, required this.titulo, required this.texto, this.renovar = false});
+  final String id;
+  final String titulo;
+  final String texto;
+
+  /// Mostra "Renovar" (abre o WhatsApp do suporte).
+  final bool renovar;
+}
+
+/// Avisos que o usuário fechou nesta sessão.
+final avisosDispensadosProvider = StateProvider<Set<String>>((ref) => {});
+
+/// Primeiro aviso a mostrar no Início: vencimento, sem conexão ou aviso do admin.
+final avisoInicioProvider = Provider<AvisoInicio?>((ref) {
+  final acesso = ref.watch(acessoProvider);
+  final dispensados = ref.watch(avisosDispensadosProvider);
+  final avisos = ref.watch(avisosProvider);
+  final lista = <AvisoInicio>[];
+  if (acesso.avisoVencimento) {
+    final d = acesso.diasParaVencer;
+    final v = acesso.info?.vencimento;
+    final data = v == null ? '' : ' (${v.day.toString().padLeft(2, '0')}/${v.month.toString().padLeft(2, '0')})';
+    if (acesso.emTolerancia) {
+      lista.add(const AvisoInicio(
+        id: 'vencimento',
+        titulo: 'Sua mensalidade venceu.',
+        texto: 'Você está no período de tolerância. Renove com o suporte para não perder o acesso.',
+        renovar: true,
+      ));
+    } else if (d != null) {
+      lista.add(AvisoInicio(
+        id: 'vencimento',
+        titulo: d == 0 ? 'Sua mensalidade vence hoje' : 'Sua mensalidade vence em $d dia${d == 1 ? '' : 's'}',
+        texto: '$data. Renove com o suporte para não perder o acesso.'.trimLeft(),
+        renovar: true,
+      ));
+    }
+  }
+  if (acesso.offline && acesso.decisao == DecisaoAcesso.liberado) {
+    lista.add(const AvisoInicio(
+      id: 'offline',
+      titulo: 'Sem conexão com o servidor.',
+      texto: 'O app continua funcionando por tempo limitado.',
+    ));
+  }
+  for (final a in avisos.where((a) => !a.urgente)) {
+    lista.add(AvisoInicio(id: 'aviso:${a.id}', titulo: a.titulo, texto: a.mensagem));
+  }
+  for (final a in lista) {
+    if (!dispensados.contains(a.id)) return a;
+  }
+  return null;
+});
+
+/// Fecha o aviso (avisos do administrador ficam marcados como lidos).
+void dispensarAvisoInicio(WidgetRef ref, AvisoInicio a) {
+  ref.read(avisosDispensadosProvider.notifier).state = {...ref.read(avisosDispensadosProvider), a.id};
+  if (a.id.startsWith('aviso:')) ref.read(avisosProvider.notifier).marcarLido(a.id.substring(6));
+}
+
+/// Camada sobre o conteúdo: diálogo para avisos urgentes. Os demais avisos
+/// (vencimento, sem conexão, recados) aparecem na faixa do Início.
 class CamadaAvisos extends ConsumerStatefulWidget {
   const CamadaAvisos({super.key, required this.child});
   final Widget child;
@@ -86,7 +146,6 @@ class CamadaAvisos extends ConsumerStatefulWidget {
 
 class _CamadaAvisosState extends ConsumerState<CamadaAvisos> {
   final _mostrados = <String>{};
-  bool _vencimentoDispensado = false;
 
   void _mostrarUrgentes(List<Aviso> avisos) {
     for (final a in avisos.where((a) => a.urgente && !_mostrados.contains(a.id))) {
@@ -111,80 +170,7 @@ class _CamadaAvisosState extends ConsumerState<CamadaAvisos> {
 
   @override
   Widget build(BuildContext context) {
-    final avisos = ref.watch(avisosProvider);
-    final acesso = ref.watch(acessoProvider);
-    _mostrarUrgentes(avisos);
-    final info = avisos.where((a) => !a.urgente).toList();
-    final destaque = Theme.of(context).colorScheme.primary;
-
-    String? textoVencimento;
-    if (acesso.avisoVencimento && !_vencimentoDispensado) {
-      final d = acesso.diasParaVencer;
-      if (acesso.emTolerancia) {
-        textoVencimento = 'Sua mensalidade venceu. Você está no período de tolerância — renove para não perder o acesso.';
-      } else if (d != null) {
-        textoVencimento = d == 0
-            ? 'Sua mensalidade vence hoje. Renove pelo WhatsApp do suporte.'
-            : 'Sua mensalidade vence em $d dia${d == 1 ? '' : 's'}. Renove pelo WhatsApp do suporte.';
-      }
-    }
-
-    return Column(
-      children: [
-        if (textoVencimento != null)
-          _Faixa(
-            icone: Icons.event_rounded,
-            cor: AppColors.ambar,
-            texto: textoVencimento,
-            onFechar: () => setState(() => _vencimentoDispensado = true),
-          ),
-        if (acesso.offline && acesso.decisao == DecisaoAcesso.liberado)
-          const _Faixa(
-            icone: Icons.cloud_off_rounded,
-            cor: AppColors.mu,
-            texto: 'Sem conexão com o servidor. O app continua funcionando por tempo limitado.',
-          ),
-        for (final a in info.take(1))
-          _Faixa(
-            icone: Icons.info_outline_rounded,
-            cor: destaque,
-            texto: a.titulo.isEmpty ? a.mensagem : '${a.titulo}: ${a.mensagem}',
-            onFechar: () => ref.read(avisosProvider.notifier).marcarLido(a.id),
-          ),
-        Expanded(child: widget.child),
-      ],
-    );
+    _mostrarUrgentes(ref.watch(avisosProvider));
+    return widget.child;
   }
-}
-
-class _Faixa extends StatelessWidget {
-  const _Faixa({required this.icone, required this.cor, required this.texto, this.onFechar});
-  final IconData icone;
-  final Color cor;
-  final String texto;
-  final VoidCallback? onFechar;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: double.infinity,
-    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-    decoration: BoxDecoration(
-      color: cor.withValues(alpha: 0.14),
-      border: Border(bottom: BorderSide(color: cor.withValues(alpha: 0.4))),
-    ),
-    child: Row(
-      children: [
-        Icon(icone, color: cor, size: 20),
-        const SizedBox(width: 12),
-        Expanded(child: Text(texto, style: AppText.sora(13, cor: AppColors.tx))),
-        if (onFechar != null)
-          IconButton(
-            tooltip: 'Fechar',
-            iconSize: 18,
-            onPressed: onFechar,
-            icon: const Icon(Icons.close_rounded),
-          ),
-      ],
-    ),
-  );
 }

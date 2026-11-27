@@ -61,3 +61,17 @@ bool pareceAdulto(String? nome, List<String> palavras) {
   if (n.isEmpty) return false;
   return palavras.any(n.contains);
 }
+
+/// Nome de categoria para mostrar nos chips: sem símbolos decorativos
+/// ("♦ Netflix ♦" → "Netflix", "Ação ✔✔" → "Ação", "|| FILMES ||" → "FILMES").
+/// O nome original continua sendo usado no filtro.
+String limparNomeCategoria(String nome) {
+  var s = nome
+      // Símbolos e pictogramas (♦ ✔ ★ ● emojis…), traços decorativos e barras.
+      .replaceAll(RegExp(r'[\p{So}\p{Sk}\p{Co} -⁯←-⯿️‍|•·~=_*#]', unicode: true), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  // Pontuação solta nas pontas: "- Ação -", ": Filmes", "[4K]" fica.
+  s = s.replaceAll(RegExp(r'^[\s\-–—:;.,!»«>]+|[\s\-–—:;.,!»«<]+$'), '').trim();
+  return s.isEmpty ? nome.trim() : s;
+}

@@ -19,6 +19,17 @@ Future<bool> abrirWhatsapp(String numero, {String? mensagem}) async {
   }
 }
 
+/// "Renovar": abre o WhatsApp do suporte (na TV, mostra o número).
+Future<void> abrirWhatsappSuporte(BuildContext context, WidgetRef ref) async {
+  final numero = ref.read(whatsappSuporteProvider);
+  final ok = !ref.read(isTvProvider) && await abrirWhatsapp(numero, mensagem: 'Olá! Quero renovar minha mensalidade do VNEXUS TV.');
+  if (!ok && context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Fale com o suporte no WhatsApp: ${formatarWhatsapp(numero)}')),
+    );
+  }
+}
+
 /// Suporte por WhatsApp: botão no celular e QR Code (com o número) na TV.
 class SuporteWhatsapp extends ConsumerWidget {
   const SuporteWhatsapp({

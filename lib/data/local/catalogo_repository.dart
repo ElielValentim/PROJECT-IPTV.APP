@@ -223,6 +223,15 @@ class CatalogoRepository {
     return q.get();
   }
 
+  /// Quantos canais há em cada categoria (para "Todos 16", "Notícias 2").
+  Future<Map<String, int>> contagemCanaisPorCategoria(String listaId) async {
+    final r = await db
+        .customSelect('SELECT categoria_id AS c, COUNT(*) AS n FROM canais WHERE lista_id = ? GROUP BY categoria_id',
+            variables: [Variable(listaId)])
+        .get();
+    return {for (final l in r) l.read<String>('c'): l.read<int>('n')};
+  }
+
   Future<CanalRow?> canalPorNumero(String listaId, int numero) =>
       (db.select(db.canais)
             ..where((c) => c.listaId.equals(listaId) & c.numero.equals(numero))

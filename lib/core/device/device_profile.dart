@@ -44,6 +44,9 @@ class DeviceProfile {
     }
   }
 
+  /// Menos de 2 GB de RAM (liga "Reduzir animações" por padrão).
+  static bool aparelhoFraco = false;
+
   static Future<DeviceProfile> detectar() async {
     var versao = '1.0.0';
     try {
@@ -66,6 +69,9 @@ class DeviceProfile {
     try {
       if (Platform.isAndroid) {
         final a = await info.androidInfo;
+        try {
+          aparelhoFraco = a.isLowRamDevice || (a.physicalRamSize > 0 && a.physicalRamSize < 2048);
+        } catch (_) {}
         return perfilAndroid(
           recursos: a.systemFeatures,
           fabricante: a.manufacturer,

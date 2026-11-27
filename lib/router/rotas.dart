@@ -28,7 +28,7 @@ class Rotas {
   static const guia = '/guia';
   static const busca = '/busca';
   static const config = '/config';
-  static const mais = '/mais';
+  static const minhaLista = '/minha-lista';
   static const ajustes = '/ajustes';
 
   // Telas cheias

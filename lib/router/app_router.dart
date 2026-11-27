@@ -17,7 +17,7 @@ import '../features/filmes/filme_detalhe_screen.dart';
 import '../features/filmes/vod_screen.dart';
 import '../features/guia/guia_screen.dart';
 import '../features/inicio/inicio_screen.dart';
-import '../features/inicio/mais_screen.dart';
+import '../features/minha_lista/minha_lista_screen.dart';
 import '../features/listas/adicionar_lista_screen.dart';
 import '../features/listas/listas_controller.dart';
 import '../features/listas/preparando_lista_screen.dart';
@@ -153,7 +153,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(path: Rotas.guia, pageBuilder: (_, _) => const NoTransitionPage(child: GuiaScreen())),
           GoRoute(path: Rotas.busca, pageBuilder: (_, _) => const NoTransitionPage(child: BuscaScreen())),
           GoRoute(path: Rotas.config, pageBuilder: (_, _) => const NoTransitionPage(child: ConfiguracoesScreen())),
-          GoRoute(path: Rotas.mais, pageBuilder: (_, _) => const NoTransitionPage(child: MaisScreen())),
+          GoRoute(path: Rotas.minhaLista, pageBuilder: (_, _) => const NoTransitionPage(child: MinhaListaScreen())),
         ],
       ),
     ],
