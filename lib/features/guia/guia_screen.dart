@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/device/device_profile.dart';
 import '../../core/theme/app_colors.dart';
@@ -7,10 +8,12 @@ import '../../core/theme/app_theme.dart';
 import '../../core/tv/focus_card.dart';
 import '../../core/utils/texto.dart';
 import '../../core/widgets/comuns.dart';
+import '../../core/widgets/vn/vn.dart';
 import '../../data/iptv/modelos.dart';
 import '../../data/local/catalogo_repository.dart';
 import '../../data/local/database.dart';
 import '../ao_vivo/ao_vivo_screen.dart';
+import '../../router/rotas.dart';
 import '../conteudo/providers.dart';
 import '../listas/listas_controller.dart';
 import '../player/abrir_player.dart';
@@ -115,7 +118,7 @@ class _GuiaScreenState extends ConsumerState<GuiaScreen> {
     final isTv = ref.watch(isTvProvider);
     final cats = ref.watch(categoriasAoVivoProvider);
     return Scaffold(
-      appBar: isTv ? null : AppBar(title: const Text('Guia de programação')),
+      backgroundColor: Colors.transparent,
       body: cats.when(
         loading: () => const Carregando(),
         error: (_, _) => EstadoMensagem.erro('Não foi possível abrir o guia.'),
@@ -128,25 +131,32 @@ class _GuiaScreenState extends ConsumerState<GuiaScreen> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              VnHeader(
+                titulo: 'Guia',
+                tv: isTv,
+                onBuscar: isTv ? null : () => context.go(Rotas.busca),
+                onPerfil: isTv ? null : () => context.go(Rotas.config),
+              ),
               Padding(
-                padding: EdgeInsets.fromLTRB(isTv ? 28 : 8, isTv ? 20 : 4, isTv ? 28 : 8, 4),
+                padding: EdgeInsets.fromLTRB(isTv ? 0 : 0, 0, 0, 6),
                 child: SizedBox(
-                  height: 50,
+                  height: 46,
                   child: FocusTraversalGroup(
                     child: ListView.separated(
                       scrollDirection: Axis.horizontal,
+                      padding: EdgeInsets.symmetric(horizontal: isTv ? VnEsp.lateralTv : VnEsp.lateralCel),
                       itemCount: reais.length,
                       separatorBuilder: (_, _) => const SizedBox(width: 8),
-                      itemBuilder: (_, i) => ChoiceChip(
-                        label: Text(reais[i].$2),
-                        selected: reais[i].$1 == cat,
-                        onSelected: (_) async {
+                      itemBuilder: (_, i) => Center(child: VnChip(
+                        texto: limparNomeCategoria(reais[i].$2),
+                        ativo: reais[i].$1 == cat,
+                        onTap: () async {
                           final bloq = await ref.read(categoriasBloqueadasProvider(TipoConteudo.aoVivo).future);
                           if (bloq.contains(reais[i].$1) && context.mounted && !await pedirPin(context, ref)) return;
                           ref.read(_categoriaGuiaProvider.notifier).state = reais[i].$1;
                           setState(() => _deslocamento = 0);
                         },
-                      ),
+                      )),
                     ),
                   ),
                 ),
@@ -180,8 +190,9 @@ class _GuiaScreenState extends ConsumerState<GuiaScreen> {
           );
         }
         final pxMin = _pxPorMin;
-        final larguraCanal = isTv ? 220.0 : 130.0;
-        final alturaLinha = isTv ? 72.0 : 64.0;
+        // `.g-ch` 210 px na TV (70 no celular: só o logo); `.g-row` 58 px.
+        final larguraCanal = isTv ? 210.0 : 70.0;
+        const alturaLinha = 58.0;
         final agora = DateTime.now();
         final xAgora = agora.difference(d.inicio).inMinutes * pxMin;
 
@@ -195,12 +206,16 @@ class _GuiaScreenState extends ConsumerState<GuiaScreen> {
                       _deslocamento = (_deslocamento - g.delta.dx).clamp(0, maximo < 0 ? 0 : maximo);
                     }),
             child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: isTv ? 28 : 8),
+              padding: EdgeInsets.only(left: isTv ? VnEsp.lateralTv : 0),
               child: Column(
                 children: [
                   // Cabeçalho com horários
-                  SizedBox(
+                  Container(
                     height: 34,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFF0B0A13),
+                      border: Border(top: BorderSide(color: VnCor.linha)),
+                    ),
                     child: Row(
                       children: [
                         SizedBox(width: larguraCanal),
@@ -212,10 +227,15 @@ class _GuiaScreenState extends ConsumerState<GuiaScreen> {
                                 for (var m = 0; m <= _horasJanela * 60; m += 30)
                                   Positioned(
                                     left: m * pxMin - _deslocamento,
-                                    top: 8,
-                                    child: Text(
-                                      formatarHora(d.inicio.add(Duration(minutes: m))),
-                                      style: AppText.sora(12, peso: 600, cor: AppColors.mu),
+                                    top: 0,
+                                    bottom: 0,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+                                      decoration: const BoxDecoration(border: Border(left: BorderSide(color: VnCor.linha))),
+                                      child: Text(
+                                        formatarHora(d.inicio.add(Duration(minutes: m))),
+                                        style: VnTipo.sora(11.5, cor: VnCor.mu),
+                                      ),
                                     ),
                                   ),
                               ],
@@ -235,27 +255,32 @@ class _GuiaScreenState extends ConsumerState<GuiaScreen> {
                           final progs = canal.epgChave == null ? const <ProgramaEpg>[] : (d.programas[canal.epgChave] ?? const []);
                           return Row(
                             children: [
-                              SizedBox(
+                              Container(
                                 width: larguraCanal,
-                                child: Padding(
-                                  padding: const EdgeInsets.only(right: 8, top: 3, bottom: 3),
-                                  child: Container(
-                                    decoration: BoxDecoration(color: AppColors.card, borderRadius: BorderRadius.circular(10)),
-                                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                                    child: Row(children: [
-                                      SizedBox(
-                                        width: 40,
-                                        height: 30,
-                                        child: ImagemRede(url: canal.logo, nome: canal.nome, fit: BoxFit.contain, larguraCache: 100),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text('${canal.numero ?? ''} ${canal.nome}', maxLines: 2,
-                                            overflow: TextOverflow.ellipsis, style: AppText.sora(12, peso: 600, cor: AppColors.tx)),
-                                      ),
-                                    ]),
+                                padding: const EdgeInsets.symmetric(horizontal: 12),
+                                decoration: const BoxDecoration(
+                                  color: Color(0xFF0B0A13),
+                                  border: Border(
+                                    right: BorderSide(color: VnCor.linha),
+                                    bottom: BorderSide(color: Color(0x0DFFFFFF)),
                                   ),
                                 ),
+                                child: Row(children: [
+                                  if (isTv)
+                                    SizedBox(
+                                      width: 20,
+                                      child: Text('${canal.numero ?? ''}', style: VnTipo.sora(12.5, cor: const Color(0xFF6F6989))),
+                                    ),
+                                  if (isTv) const SizedBox(width: 10),
+                                  VnLogoCanal(nome: canal.nome, logo: canal.logo, tamanho: 36, raio: 10),
+                                  if (isTv) ...[
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(canal.nome, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                          style: VnTipo.sora(12.5, peso: 600)),
+                                    ),
+                                  ],
+                                ]),
                               ),
                               Expanded(
                                 child: ClipRect(
@@ -282,12 +307,33 @@ class _GuiaScreenState extends ConsumerState<GuiaScreen> {
                                         ),
                                       for (final p in progs)
                                         _blocoPrograma(p, d, canal, pxMin, destaque),
+                                      // `.g-now` — linha do agora com brilho (e o selo "AGORA" na 1ª linha).
                                       Positioned(
                                         left: xAgora - _deslocamento,
                                         top: 0,
                                         bottom: 0,
-                                        child: IgnorePointer(child: Container(width: 2, color: destaque)),
+                                        child: IgnorePointer(
+                                          child: Container(
+                                            width: 2,
+                                            decoration: BoxDecoration(
+                                              color: destaque,
+                                              boxShadow: [BoxShadow(color: destaque, blurRadius: 12)],
+                                            ),
+                                          ),
+                                        ),
                                       ),
+                                      if (i == 0)
+                                        Positioned(
+                                          left: xAgora - _deslocamento - 22,
+                                          top: 2,
+                                          child: IgnorePointer(
+                                            child: Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                              decoration: BoxDecoration(color: destaque, borderRadius: BorderRadius.circular(5)),
+                                              child: Text('AGORA', style: VnTipo.sora(9, peso: 800)),
+                                            ),
+                                          ),
+                                        ),
                                     ],
                                   ),
                                 ),
@@ -315,32 +361,38 @@ class _GuiaScreenState extends ConsumerState<GuiaScreen> {
     final fimC = fim.isAfter(janelaFim) ? janelaFim : fim;
     final x = iniC.difference(d.inicio).inMinutes * pxMin;
     final w = (fimC.difference(iniC).inMinutes * pxMin).clamp(24.0, double.infinity);
-    final noAr = p.emExibicao(DateTime.now().toUtc());
+    final agoraUtc = DateTime.now().toUtc();
+    final noAr = p.emExibicao(agoraUtc);
+    final passou = p.fim.isBefore(agoraUtc);
+    // `.g-p` / `.g-p.now` / `.g-p.past`
     return Positioned(
       left: x - _deslocamento,
-      top: 3,
-      bottom: 3,
+      top: 5,
+      bottom: 5,
       width: w - 4,
-      child: FocusCard(
-        escala: 1,
-        raio: 8,
-        corFundoFoco: destaque.withValues(alpha: 0.25),
-        onFocusChange: (f) {
-          if (f) _garantirVisivel(x, w);
-        },
-        onTap: () => _abrirPrograma(canal, p, d.canais),
-        child: Container(
-          color: noAr ? destaque.withValues(alpha: 0.14) : AppColors.card,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(p.titulo, maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: AppText.sora(13, peso: 600, cor: AppColors.tx)),
-              Text('${formatarHora(p.inicio)} – ${formatarHora(p.fim)}', maxLines: 1,
-                  style: AppText.sora(11, cor: AppColors.mu)),
-            ],
+      child: Opacity(
+        opacity: passou ? .55 : 1,
+        child: VnFoco(
+          raio: 10,
+          onFocusChange: (f) {
+            if (f) _garantirVisivel(x, w);
+          },
+          onTap: () => _abrirPrograma(canal, p, d.canais),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: noAr ? destaque.withValues(alpha: .22) : const Color(0x0EFFFFFF),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: noAr ? destaque.withValues(alpha: .40) : Colors.transparent),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(p.titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: VnTipo.sora(12, peso: 600)),
+                Text('${formatarHora(p.inicio)}–${formatarHora(p.fim)}', maxLines: 1, style: VnTipo.sora(10.5, cor: VnCor.mu)),
+              ],
+            ),
           ),
         ),
       ),

@@ -30,6 +30,7 @@ class TvTextField extends ConsumerStatefulWidget {
     this.maxLinhas = 1,
     this.textoAjuda,
     this.erro,
+    this.rotuloAcima = false,
   });
 
   final TextEditingController controller;
@@ -49,6 +50,9 @@ class TvTextField extends ConsumerStatefulWidget {
   final int maxLinhas;
   final String? textoAjuda;
   final String? erro;
+
+  /// Rótulo em cima do campo (formulários do protótipo) em vez de dentro.
+  final bool rotuloAcima;
 
   @override
   ConsumerState<TvTextField> createState() => _TvTextFieldState();
@@ -132,7 +136,7 @@ class _TvTextFieldState extends ConsumerState<TvTextField> {
       },
       onTapOutside: isTv ? null : (_) => _interno.unfocus(),
       decoration: InputDecoration(
-        labelText: widget.rotulo,
+        labelText: widget.rotuloAcima ? null : widget.rotulo,
         hintText: widget.dica,
         helperText: widget.textoAjuda,
         helperMaxLines: 2,
@@ -154,17 +158,29 @@ class _TvTextFieldState extends ConsumerState<TvTextField> {
                 : null),
         enabledBorder: _externoFocado
             ? OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(13),
                 borderSide: BorderSide(color: destaque, width: 2.5),
               )
             : null,
       ),
     );
 
-    if (!isTv) return campo;
+    Widget comRotulo(Widget c) => !widget.rotuloAcima
+        ? c
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(widget.rotulo, style: TextStyle(fontFamily: 'Sora', fontSize: 12.5, color: Color(0xFF9D97B8))),
+              const SizedBox(height: 6),
+              c,
+            ],
+          );
+
+    if (!isTv) return comRotulo(campo);
 
     // Na TV: um Focus externo recebe o D-pad; o campo interno fica fora da travessia.
-    return Focus(
+    return comRotulo(Focus(
       focusNode: _externo,
       autofocus: widget.autofocus,
       onFocusChange: (f) {
@@ -191,6 +207,6 @@ class _TvTextFieldState extends ConsumerState<TvTextField> {
         return KeyEventResult.ignored;
       },
       child: ExcludeFocusTraversal(child: campo),
-    );
+    ));
   }
 }

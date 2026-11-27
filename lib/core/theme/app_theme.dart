@@ -72,8 +72,9 @@ ThemeData construirTema(Color destaque) {
     labelSmall: AppText.sora(11, peso: 500, cor: AppColors.mu),
   );
 
+  // `.input` do protótipo: cantos 13, fundo branco 6%, borda --line.
   final borda = OutlineInputBorder(
-    borderRadius: BorderRadius.circular(14),
+    borderRadius: BorderRadius.circular(13),
     borderSide: const BorderSide(color: AppColors.line),
   );
 
@@ -112,7 +113,7 @@ ThemeData construirTema(Color destaque) {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: AppColors.card,
+      fillColor: const Color(0x0FFFFFFF),
       labelStyle: AppText.sora(14, cor: AppColors.mu),
       hintStyle: AppText.sora(14, cor: AppColors.mu),
       border: borda,

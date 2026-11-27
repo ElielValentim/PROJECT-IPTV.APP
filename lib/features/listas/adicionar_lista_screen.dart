@@ -12,6 +12,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/tv/tv_text_field.dart';
 import '../../core/versao.dart';
 import '../../core/widgets/comuns.dart';
+import '../../core/widgets/vn/vn.dart';
 import '../../data/iptv/net/xtream_net.dart';
 import '../../data/local/listas_store.dart';
 import '../../router/rotas.dart';
@@ -274,19 +275,30 @@ class _AdicionarListaScreenState extends ConsumerState<AdicionarListaScreen>
     final formulario = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TabBar(
-          controller: _abas,
-          isScrollable: true,
-          tabAlignment: TabAlignment.start,
-          tabs: const [
-            Tab(text: 'Xtream'),
-            Tab(text: 'URL M3U'),
-            Tab(text: 'Arquivo / Colar'),
-            Tab(text: 'Portal MAC'),
+        // `.obtabs` — abas em pílula (ativa branca).
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final (i, t) in const [(0, 'Xtream Codes'), (1, 'URL M3U'), (2, 'Arquivo / Colar'), (3, 'Portal MAC')])
+              VnFoco(
+                raio: 12,
+                onTap: () => setState(() => _abas.index = i),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: _abas.index == i ? Colors.white : const Color(0x0DFFFFFF),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: _abas.index == i ? Colors.white : VnCor.linha),
+                  ),
+                  child: Text(t,
+                      style: VnTipo.sora(13, peso: _abas.index == i ? 600 : 400, cor: _abas.index == i ? VnCor.chipOnTx : const Color(0xFFC7C1DD))),
+                ),
+              ),
           ],
         ),
-        const SizedBox(height: 20),
-        TvTextField(controller: _nome, rotulo: 'Nome da lista (opcional)', icone: Icons.label_outline),
+        const SizedBox(height: 18),
+        TvTextField(controller: _nome, rotulo: 'Nome da lista', dica: 'Lista Principal', rotuloAcima: true),
         const SizedBox(height: 14),
         AnimatedSize(
           duration: const Duration(milliseconds: 180),
@@ -319,28 +331,35 @@ class _AdicionarListaScreenState extends ConsumerState<AdicionarListaScreen>
             spacing: 12,
             runSpacing: 12,
             children: [
-              FilledButton.icon(
-                onPressed: _ocupado ? null : _salvar,
-                icon: _ocupado
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.5))
-                    : const Icon(Icons.check_rounded),
-                label: Text(_editando ? 'Salvar alterações' : 'Salvar e carregar'),
-              ),
-              OutlinedButton.icon(
-                onPressed: _ocupado ? null : _testar,
-                icon: const Icon(Icons.network_check_rounded),
-                label: const Text('Testar conexão'),
-              ),
+              _ocupado
+                  ? const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 30, vertical: 12),
+                      child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5)),
+                    )
+                  : VnBotao(
+                      texto: _editando ? 'Salvar alterações' : 'Conectar lista',
+                      primario: true,
+                      sufixo: Icons.chevron_right_rounded,
+                      onTap: _salvar,
+                    ),
+              VnBotao(texto: 'Testar conexão', icone: Icons.network_check_rounded, onTap: _ocupado ? () {} : _testar),
             ],
           ),
-        if (isTv) ...[
-          const SizedBox(height: 18),
-          OutlinedButton.icon(
-            onPressed: null,
-            icon: const Icon(Icons.qr_code_2_rounded),
-            label: const Text('Configurar pelo celular via QR Code — Em breve'),
-          ),
-        ],
+        const SizedBox(height: 22),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(Icons.shield_outlined, size: 20, color: VnCor.mu),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'O VNEXUS TV é apenas um reprodutor. Não fornece, hospeda nem vende canais ou conteúdo. '
+                'Use somente listas que você tem direito de acessar.',
+                style: VnTipo.sora(12, cor: VnCor.mu, altura: 1.6),
+              ),
+            ),
+          ],
+        ),
         if (kDebugMode && !_editando) ...[
           const SizedBox(height: 24),
           TextButton.icon(
@@ -352,36 +371,42 @@ class _AdicionarListaScreenState extends ConsumerState<AdicionarListaScreen>
       ],
     );
 
+    final titulo = _editando ? 'Editar lista' : (podeVoltar ? 'Adicionar lista' : 'Conecte sua lista e comece a assistir.');
     return Scaffold(
-      appBar: podeVoltar
-          ? AppBar(title: Text(_editando ? 'Editar lista' : 'Adicionar lista'))
-          : null,
-      body: FundoMarca(
+      backgroundColor: VnCor.app,
+      body: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: const Alignment(-1, -1),
+            radius: .75,
+            colors: [VnCor.acc.withValues(alpha: .18), VnCor.app],
+          ),
+        ),
         child: SafeArea(
-          child: Center(
+          child: Align(
+            alignment: Alignment.topLeft,
             child: SingleChildScrollView(
-              padding: EdgeInsets.symmetric(horizontal: isTv ? 56 : 20, vertical: 24),
+              padding: EdgeInsets.fromLTRB(isTv ? 56 : 20, isTv ? 30 : 16, isTv ? 56 : 20, 30),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 640),
+                constraints: const BoxConstraints(maxWidth: 680),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (!podeVoltar) ...[
-                      const LogoVnexus(altura: 80),
-                      const SizedBox(height: 18),
-                      Text(
-                        'Conecte sua lista',
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.headlineMedium,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Use os dados que você recebeu do seu provedor de IPTV.',
-                        textAlign: TextAlign.center,
-                        style: AppText.sora(14, cor: AppColors.mu),
-                      ),
-                      const SizedBox(height: 22),
-                    ],
+                    if (podeVoltar)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: VnBotao(texto: 'Voltar', icone: Icons.chevron_left_rounded, onTap: () => context.canPop() ? context.pop() : context.go(Rotas.config)),
+                      )
+                    else
+                      Align(alignment: Alignment.centerLeft, child: LogoVnexus(altura: isTv ? 70 : 66)),
+                    SizedBox(height: isTv ? 26 : 22),
+                    Text(titulo, style: VnTipo.unbounded(isTv ? 34 : 25, peso: 700, altura: 1.05)),
+                    const SizedBox(height: 10),
+                    Text(
+                      'Use os dados que o seu provedor enviou. Canais, filmes, séries e guia são organizados automaticamente.',
+                      style: VnTipo.sora(14, cor: const Color(0xFFC6C0DC), altura: 1.6),
+                    ),
+                    const SizedBox(height: 22),
                     formulario,
                   ],
                 ),
@@ -402,20 +427,25 @@ class _AdicionarListaScreenState extends ConsumerState<AdicionarListaScreen>
           children: [
             TvTextField(
               controller: _servidor,
-              rotulo: 'Servidor',
-              dica: 'http://servidor.com:8080',
-              icone: Icons.dns_outlined,
+              rotulo: 'URL do servidor',
+              rotuloAcima: true,
+              dica: 'http://servidor.exemplo.com:8080',
               teclado: TextInputType.url,
             ),
             const SizedBox(height: 14),
-            TvTextField(controller: _usuario, rotulo: 'Usuário', icone: Icons.person_outline),
-            const SizedBox(height: 14),
-            TvTextField(controller: _senha, rotulo: 'Senha', icone: Icons.lock_outline, senha: true),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: TvTextField(controller: _usuario, rotulo: 'Usuário', dica: 'usuario', rotuloAcima: true)),
+                const SizedBox(width: 10),
+                Expanded(child: TvTextField(controller: _senha, rotulo: 'Senha', senha: true, rotuloAcima: true)),
+              ],
+            ),
             const SizedBox(height: 14),
             TvTextField(
               controller: _epg,
               rotulo: 'URL do guia (EPG) — opcional',
-              icone: Icons.grid_view_rounded,
+              rotuloAcima: true,
               teclado: TextInputType.url,
               acao: TextInputAction.done,
             ),
@@ -429,15 +459,15 @@ class _AdicionarListaScreenState extends ConsumerState<AdicionarListaScreen>
             TvTextField(
               controller: _url,
               rotulo: 'URL da lista M3U/M3U8',
+              rotuloAcima: true,
               dica: 'http://…/get.php?…',
-              icone: Icons.link_rounded,
               teclado: TextInputType.url,
             ),
             const SizedBox(height: 14),
             TvTextField(
               controller: _epg,
               rotulo: 'URL do guia (EPG) — opcional',
-              icone: Icons.grid_view_rounded,
+              rotuloAcima: true,
               teclado: TextInputType.url,
               acao: TextInputAction.done,
             ),
@@ -459,7 +489,7 @@ class _AdicionarListaScreenState extends ConsumerState<AdicionarListaScreen>
             TvTextField(
               controller: _texto,
               rotulo: '#EXTM3U …',
-              icone: Icons.content_paste_rounded,
+              rotuloAcima: true,
               maxLinhas: 5,
               teclado: TextInputType.multiline,
               acao: TextInputAction.newline,
@@ -468,7 +498,7 @@ class _AdicionarListaScreenState extends ConsumerState<AdicionarListaScreen>
             TvTextField(
               controller: _epg,
               rotulo: 'URL do guia (EPG) — opcional',
-              icone: Icons.grid_view_rounded,
+              rotuloAcima: true,
               teclado: TextInputType.url,
               acao: TextInputAction.done,
             ),

@@ -4,8 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/errors.dart';
-import '../../core/theme/app_colors.dart';
 import '../../core/versao.dart';
+import '../../core/widgets/vn/vn.dart';
 import '../../core/tv/tv_text_field.dart';
 import '../../data/supabase/acesso_controller.dart';
 import '../../data/supabase/auth_repository.dart';
@@ -55,12 +55,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return LayoutAcesso(
-      titulo: 'Entre com seu usuário',
+      titulo: 'Entre com seu usuário VNEXUS.',
+      mensagem: 'O acesso ao aplicativo é liberado pelo administrador. Use o usuário e a senha que você cadastrou.',
       filhos: [
         TvTextField(
           controller: _usuario,
           rotulo: 'Nome de usuário',
-          icone: Icons.person_outline,
+          rotuloAcima: true,
+          dica: 'seu.usuario',
           autofocus: true,
           formatadores: [
             FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9._]')),
@@ -71,41 +73,31 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         TvTextField(
           controller: _senha,
           rotulo: 'Senha',
-          icone: Icons.lock_outline,
+          rotuloAcima: true,
           senha: true,
           acao: TextInputAction.done,
           onSubmitted: (_) => _entrar(),
         ),
         if (_erro != null) ...[
           const SizedBox(height: 12),
-          Text(
-            _erro!,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: AppColors.erro),
-          ),
+          Text(_erro!, style: VnTipo.sora(13, cor: VnCor.erro)),
         ],
         const SizedBox(height: 20),
-        FilledButton(
-          onPressed: _enviando ? null : _entrar,
-          child: _enviando
-              ? const SizedBox(
-                  height: 20,
-                  width: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2.5),
-                )
-              : const Text('Entrar'),
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            _enviando
+                ? const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 30, vertical: 12),
+                    child: SizedBox(height: 22, width: 22, child: CircularProgressIndicator(strokeWidth: 2.5)),
+                  )
+                : VnBotao(texto: 'Entrar', icone: null, primario: true, onTap: _entrar, sufixo: Icons.chevron_right_rounded),
+            VnBotao(texto: 'Criar conta', onTap: _enviando ? () {} : () => context.push(Rotas.cadastro)),
+          ],
         ),
-        const SizedBox(height: 12),
-        OutlinedButton(
-          onPressed: _enviando ? null : () => context.push(Rotas.cadastro),
-          child: const Text('Criar conta'),
-        ),
-        const SizedBox(height: 16),
-        Text(
-          AppVersao.rotulo,
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: AppColors.mu, fontSize: 12),
-        ),
+        const SizedBox(height: 14),
+        Text(AppVersao.rotulo, style: VnTipo.sora(11.5, cor: VnCor.mu)),
       ],
     );
   }

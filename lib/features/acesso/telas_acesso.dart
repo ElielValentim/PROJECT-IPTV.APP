@@ -5,6 +5,7 @@ import '../../core/device/device_profile.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/tv/tv_text_field.dart';
+import '../../core/widgets/vn/vn.dart';
 import '../../data/local/armazenamento_seguro.dart';
 import '../../data/local/preferences.dart';
 import '../../data/supabase/acesso_controller.dart';
@@ -33,26 +34,14 @@ class _AcoesAcessoState extends ConsumerState<_AcoesAcesso> {
 
   @override
   Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
+    crossAxisAlignment: CrossAxisAlignment.center,
     children: [
-      FilledButton.icon(
-        autofocus: true,
-        onPressed: _verificando ? null : _verificar,
-        icon: _verificando
-            ? const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2.5),
-              )
-            : const Icon(Icons.refresh_rounded),
-        label: Text(widget.rotuloVerificar),
-      ),
+      _verificando
+          ? const Padding(padding: EdgeInsets.all(12), child: SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5)))
+          : VnBotao(texto: widget.rotuloVerificar, icone: Icons.refresh_rounded, primario: true, autofocus: true, onTap: _verificar),
       if (widget.mostrarSair) ...[
         const SizedBox(height: 10),
-        TextButton(
-          onPressed: () => ref.read(acessoProvider.notifier).sair(),
-          child: const Text('Sair da conta'),
-        ),
+        VnBotao(texto: 'Sair', onTap: () => ref.read(acessoProvider.notifier).sair()),
       ],
     ],
   );
@@ -75,7 +64,11 @@ class AguardandoScreen extends ConsumerWidget {
       mensagemWhatsapp: usuario == null
           ? 'Olá! Acabei de criar minha conta no VNEXUS TV.'
           : 'Olá! Acabei de criar minha conta no VNEXUS TV. Meu usuário é $usuario.',
-      filhos: const [_AcoesAcesso()],
+      filhos: const [
+        LinhaInfo('Status', '● Aguardando liberação', corValor: VnCor.ambar),
+        SizedBox(height: 12),
+        _AcoesAcesso(),
+      ],
     );
   }
 }
@@ -89,6 +82,7 @@ class BloqueadoScreen extends ConsumerWidget {
     final motivo = info?.motivoBloqueio;
     return LayoutAcesso(
       icone: Icons.block_rounded,
+      corIcone: VnCor.erro,
       titulo: 'Acesso bloqueado',
       mensagem: motivo == null
           ? 'O seu acesso ao VNEXUS TV foi bloqueado pelo administrador. '
@@ -109,6 +103,7 @@ class VencidoScreen extends ConsumerWidget {
     final info = ref.watch(acessoProvider.select((a) => a.info));
     return LayoutAcesso(
       icone: Icons.event_busy_rounded,
+      corIcone: VnCor.erro,
       titulo: 'Mensalidade vencida',
       mensagem:
           'A mensalidade do aplicativo venceu. Renove pelo WhatsApp: assim que o '
@@ -117,18 +112,9 @@ class VencidoScreen extends ConsumerWidget {
           'Olá! Quero renovar minha mensalidade do VNEXUS TV. Usuário: ${info?.usuario ?? ''}',
       rotuloWhatsapp: 'Renovar pelo WhatsApp',
       filhos: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              children: [
-                LinhaInfo('Usuário', info?.usuario ?? '—'),
-                LinhaInfo('Plano', info?.planoNome ?? '—'),
-                LinhaInfo('Vencimento', formatarData(info?.vencimento)),
-              ],
-            ),
-          ),
-        ),
+        LinhaInfo('Usuário', info?.usuario ?? '—'),
+        LinhaInfo('Plano', info?.planoNome ?? '—'),
+        LinhaInfo('Vencimento', formatarData(info?.vencimento), corValor: VnCor.erro),
         const SizedBox(height: 18),
         const _AcoesAcesso(rotuloVerificar: 'Já paguei — verificar'),
       ],

@@ -647,11 +647,15 @@ class VnBotao extends StatelessWidget {
     this.pequeno = false,
     this.autofocus = false,
     this.focusNode,
+    this.sufixo,
   });
 
   final String texto;
   final VoidCallback onTap;
   final IconData? icone;
+
+  /// Ícone depois do texto ("Entrar ›").
+  final IconData? sufixo;
   final bool primario;
   final bool pequeno;
   final bool autofocus;
@@ -684,6 +688,10 @@ class VnBotao extends StatelessWidget {
               const SizedBox(width: 9),
             ],
             Text(texto, style: VnTipo.sora(pequeno ? 12.5 : 14, peso: 600, cor: Colors.white)),
+            if (sufixo != null) ...[
+              const SizedBox(width: 9),
+              Icon(sufixo, size: 18, color: Colors.white),
+            ],
           ],
         ),
       ),

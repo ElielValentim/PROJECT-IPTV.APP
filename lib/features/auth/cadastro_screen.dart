@@ -8,6 +8,7 @@ import '../../core/errors.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/tv/tv_text_field.dart';
+import '../../core/widgets/vn/vn.dart';
 import '../../data/supabase/acesso_controller.dart';
 import '../../data/supabase/auth_repository.dart';
 import '../acesso/layout_acesso.dart';
@@ -107,10 +108,9 @@ class _CadastroScreenState extends ConsumerState<CadastroScreen> {
   @override
   Widget build(BuildContext context) {
     return LayoutAcesso(
-      titulo: 'Criar conta',
+      titulo: 'Crie seu usuário VNEXUS.',
       mensagem: 'Um usuário por pessoa. Depois do cadastro, o administrador '
           'precisa liberar o seu acesso.',
-      mostrarLogo: false,
       filhos: [
         Form(
           key: _form,
@@ -120,7 +120,7 @@ class _CadastroScreenState extends ConsumerState<CadastroScreen> {
               TvTextField(
                 controller: _nome,
                 rotulo: 'Seu nome',
-                icone: Icons.badge_outlined,
+                rotuloAcima: true,
                 autofocus: true,
                 capitalizacao: TextCapitalization.words,
                 validador: (v) => (v == null || v.trim().length < 2)
@@ -131,7 +131,7 @@ class _CadastroScreenState extends ConsumerState<CadastroScreen> {
               TvTextField(
                 controller: _usuario,
                 rotulo: 'Nome de usuário',
-                icone: Icons.alternate_email,
+                rotuloAcima: true,
                 onChanged: _usuarioMudou,
                 formatadores: [
                   _MinusculasFormatter(),
@@ -150,7 +150,7 @@ class _CadastroScreenState extends ConsumerState<CadastroScreen> {
               TvTextField(
                 controller: _whatsapp,
                 rotulo: 'WhatsApp (com DDD)',
-                icone: Icons.phone_outlined,
+                rotuloAcima: true,
                 teclado: TextInputType.phone,
                 formatadores: [
                   FilteringTextInputFormatter.allow(RegExp(r'[0-9 ()+-]')),
@@ -165,7 +165,7 @@ class _CadastroScreenState extends ConsumerState<CadastroScreen> {
               TvTextField(
                 controller: _senha,
                 rotulo: 'Senha',
-                icone: Icons.lock_outline,
+                rotuloAcima: true,
                 senha: true,
                 validador: (v) => (v ?? '').length < 6
                     ? 'A senha precisa ter pelo menos 6 caracteres.'
@@ -175,7 +175,7 @@ class _CadastroScreenState extends ConsumerState<CadastroScreen> {
               TvTextField(
                 controller: _confirma,
                 rotulo: 'Confirme a senha',
-                icone: Icons.lock_outline,
+                rotuloAcima: true,
                 senha: true,
                 acao: TextInputAction.done,
                 onSubmitted: (_) => _criar(),
@@ -187,27 +187,21 @@ class _CadastroScreenState extends ConsumerState<CadastroScreen> {
         ),
         if (_erro != null) ...[
           const SizedBox(height: 12),
-          Text(
-            _erro!,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: AppColors.erro),
-          ),
+          Text(_erro!, style: VnTipo.sora(13, cor: VnCor.erro)),
         ],
         const SizedBox(height: 20),
-        FilledButton(
-          onPressed: _enviando ? null : _criar,
-          child: _enviando
-              ? const SizedBox(
-                  height: 20,
-                  width: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2.5),
-                )
-              : const Text('Criar conta'),
-        ),
-        const SizedBox(height: 10),
-        TextButton(
-          onPressed: _enviando ? null : () => Navigator.of(context).maybePop(),
-          child: const Text('Já tenho conta'),
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            _enviando
+                ? const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 30, vertical: 12),
+                    child: SizedBox(height: 22, width: 22, child: CircularProgressIndicator(strokeWidth: 2.5)),
+                  )
+                : VnBotao(texto: 'Criar conta', primario: true, onTap: _criar, sufixo: Icons.chevron_right_rounded),
+            VnBotao(texto: 'Já tenho conta', onTap: () => Navigator.of(context).maybePop()),
+          ],
         ),
       ],
     );

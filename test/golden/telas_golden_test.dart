@@ -2,7 +2,13 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vnexus_tv/core/device/device_profile.dart';
+import 'package:vnexus_tv/core/widgets/vn/vn.dart';
+import 'package:vnexus_tv/data/supabase/acesso_controller.dart';
+import 'package:vnexus_tv/features/acesso/layout_acesso.dart';
+import 'package:vnexus_tv/features/auth/login_screen.dart';
 import 'package:vnexus_tv/features/demo/dados_demo.dart';
 import 'package:vnexus_tv/features/ao_vivo/ao_vivo_screen.dart';
 import 'package:vnexus_tv/features/avisos/avisos.dart';
@@ -198,6 +204,43 @@ void main() {
       ));
       await assentar(t);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('capturas/$nome-18-configuracoes.png'));
+    });
+
+    Widget comProvedores(Widget filho) => ProviderScope(
+      overrides: [
+        isTvProvider.overrideWithValue(tv),
+        whatsappSuporteProvider.overrideWithValue('5591986161990'),
+      ],
+      child: filho,
+    );
+
+    testWidgets('$nome — Login', (t) async {
+      await prepararTela(t, tv: tv);
+      await t.pumpWidget(comProvedores(appDemo(const LoginScreen(), tv: tv)));
+      await assentar(t);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('capturas/$nome-02-login.png'));
+    });
+
+    testWidgets('$nome — Aguardando liberação', (t) async {
+      await prepararTela(t, tv: tv);
+      await t.pumpWidget(comProvedores(appDemo(
+        LayoutAcesso(
+          icone: Icons.notifications_none_rounded,
+          titulo: 'Cadastro enviado!',
+          mensagem: 'O usuário @joao.silva está aguardando liberação do administrador.\n'
+              'Assim que for liberado, o app entra sozinho, sem precisar fazer nada.',
+          filhos: [
+            const LinhaInfo('Status', '● Aguardando liberação', corValor: VnCor.ambar),
+            const SizedBox(height: 12),
+            VnBotao(texto: 'Verificar agora', icone: Icons.refresh_rounded, primario: true, onTap: () {}),
+            const SizedBox(height: 10),
+            VnBotao(texto: 'Sair', onTap: () {}),
+          ],
+        ),
+        tv: tv,
+      )));
+      await assentar(t);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('capturas/$nome-04-aguardando-liberacao.png'));
     });
 
     testWidgets('$nome — TV ao vivo', (t) async {
