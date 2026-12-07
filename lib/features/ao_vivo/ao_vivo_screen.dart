@@ -585,11 +585,8 @@ class PreviaCanalView extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  video ??
-                      VnArte(
-                        nome: a?.titulo ?? canal.nome,
-                        mostrarTitulo: false,
-                      ),
+                  // `vidLayer()`: sem vídeo, o `.fakevid` (Ken Burns + brilho).
+                  video ?? VnVideoFalso(child: VnArte(nome: a?.titulo ?? canal.nome, mostrarTitulo: false)),
                   Positioned(
                     left: 14,
                     top: 14,

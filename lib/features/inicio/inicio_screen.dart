@@ -54,8 +54,14 @@ class DadosInicio {
   bool get vazio => filmes.isEmpty && series.isEmpty && aoVivo.isEmpty && continuar.isEmpty;
 
   List<VnDestaque> destaques(int aba) {
-    final fs = [for (final f in filmes.where((f) => f.capa != null)) vnDestaqueFilme(f, categoria: categoriasFilmes[f.categoriaId])];
-    final ss = [for (final s in series.where((s) => s.capa != null)) vnDestaqueSerie(s, categoria: categoriasSeries[s.categoriaId])];
+    final fs = [
+      for (final f in filmes.where((f) => f.capa != null))
+        vnDestaqueFilme(f, categoria: categoriasFilmes[f.categoriaId]),
+    ];
+    final ss = [
+      for (final s in series.where((s) => s.capa != null))
+        vnDestaqueSerie(s, categoria: categoriasSeries[s.categoriaId]),
+    ];
     final fsTodos = fs.isNotEmpty
         ? fs
         : [for (final f in filmes) vnDestaqueFilme(f, categoria: categoriasFilmes[f.categoriaId])];
@@ -99,8 +105,12 @@ final dadosInicioProvider = FutureProvider.autoDispose<DadosInicio>((ref) async 
   }
   canais = canais.take(8).toList();
   final agoraUtc = DateTime.now().toUtc();
-  final progs = await repo.programas(id, [for (final c in canais) ?c.epgChave],
-      de: agoraUtc, ate: agoraUtc.add(const Duration(minutes: 1)));
+  final progs = await repo.programas(
+    id,
+    [for (final c in canais) ?c.epgChave],
+    de: agoraUtc,
+    ate: agoraUtc.add(const Duration(minutes: 1)),
+  );
   final agora = <String, ProgramaEpg>{
     for (final e in progs.entries)
       for (final p in e.value)
@@ -123,7 +133,10 @@ final dadosInicioProvider = FutureProvider.autoDispose<DadosInicio>((ref) async 
     categoriasFilmes: {for (final c in await repo.categorias(id, TipoConteudo.filme)) c.extId: c.nome},
     categoriasSeries: {for (final c in await repo.categorias(id, TipoConteudo.serie)) c.extId: c.nome},
     categoriasAoVivo: [
-      for (final c in (await repo.categorias(id, TipoConteudo.aoVivo)).where((c) => !ocCanais.contains(c.extId)).take(8))
+      for (final c in (await repo.categorias(
+        id,
+        TipoConteudo.aoVivo,
+      )).where((c) => !ocCanais.contains(c.extId)).take(8))
         (c.extId, c.nome),
     ],
   );
@@ -153,7 +166,9 @@ class _InicioScreenState extends ConsumerState<InicioScreen> {
     final id = d.id.substring(2);
     if (d.id.startsWith('f:')) {
       final f = await ref.read(catalogoRepositoryProvider).filme(lista.id, id);
-      if (f != null && mounted && await liberarConteudo(context, ref, tipo: TipoConteudo.filme, categoriaId: f.categoriaId)) {
+      if (f != null &&
+          mounted &&
+          await liberarConteudo(context, ref, tipo: TipoConteudo.filme, categoriaId: f.categoriaId)) {
         if (mounted) await abrirFilme(context, ref, f);
       }
     } else if (mounted) {
@@ -169,13 +184,20 @@ class _InicioScreenState extends ConsumerState<InicioScreen> {
     // Atualização automática em segundo plano: só avisa (discretamente) se falhar.
     final avisoSync = sync.erro == null
         ? null
-        : AvisoInicio(id: 'sync', titulo: 'Não foi possível atualizar a lista agora.', texto: 'O app tenta de novo mais tarde.');
+        : AvisoInicio(
+            id: 'sync',
+            titulo: 'Não foi possível atualizar a lista agora.',
+            texto: 'O app tenta de novo mais tarde.',
+          );
     final aviso = avisoSync ?? ref.watch(avisoInicioProvider);
     final reduzir = ref.watch(settingsProvider.select((s) => s.reduzirAnimacoes));
     final d = dados.value;
     if (d == null) {
       return dados.hasError
-          ? EstadoMensagem.erro('Não foi possível abrir o catálogo.', onTentarNovamente: () => ref.invalidate(dadosInicioProvider))
+          ? EstadoMensagem.erro(
+              'Não foi possível abrir o catálogo.',
+              onTentarNovamente: () => ref.invalidate(dadosInicioProvider),
+            )
           : const Carregando(texto: 'Carregando…');
     }
     if (d.vazio) {
@@ -199,7 +221,8 @@ class _InicioScreenState extends ConsumerState<InicioScreen> {
         onAba: (i) => setState(() => _aba = i),
         onFecharAviso: aviso == null
             ? null
-            : () => aviso.id == 'sync' ? ref.read(syncProvider.notifier).limparErro() : dispensarAvisoInicio(ref, aviso),
+            : () =>
+                  aviso.id == 'sync' ? ref.read(syncProvider.notifier).limparErro() : dispensarAvisoInicio(ref, aviso),
         onRenovar: () => abrirWhatsappSuporte(context, ref),
         onBuscar: () => context.go(Rotas.busca),
         onPerfil: () => context.go(Rotas.config),
@@ -290,12 +313,19 @@ class InicioView extends StatelessWidget {
   }
 
   Widget _faixaSync() => Padding(
-    padding: EdgeInsets.fromLTRB(tv ? VnEsp.lateralTv : VnEsp.lateralCel, 0, tv ? VnEsp.lateralTv : VnEsp.lateralCel, 10),
+    padding: EdgeInsets.fromLTRB(
+      tv ? VnEsp.lateralTv : VnEsp.lateralCel,
+      0,
+      tv ? VnEsp.lateralTv : VnEsp.lateralCel,
+      10,
+    ),
     child: Row(
       children: [
         const VnGiro(tamanho: 14, espessura: 2),
         const SizedBox(width: 10),
-        Expanded(child: Text(sincronizando!, style: VnTipo.sora(12.5, cor: VnCor.mu))),
+        Expanded(
+          child: Text(sincronizando!, style: VnTipo.sora(12.5, cor: VnCor.mu)),
+        ),
       ],
     ),
   );
@@ -310,7 +340,8 @@ class InicioView extends StatelessWidget {
         tv: tv,
         quantidade: dados.continuar.length,
         altura: altLcard,
-        construtor: (_, i) => vnCartaoContinuar(dados.continuar[i], tv: tv, onTap: () => onContinuar?.call(dados.continuar[i])),
+        construtor: (_, i) =>
+            vnCartaoContinuar(dados.continuar[i], tv: tv, onTap: () => onContinuar?.call(dados.continuar[i])),
       ),
       VnFileira(
         titulo: tv ? 'agora na sua lista' : 'agora',
@@ -322,8 +353,13 @@ class InicioView extends StatelessWidget {
         altura: altLcard,
         construtor: (_, i) {
           final c = dados.aoVivo[i];
-          return vnCartaoAoVivo(c, c.epgChave == null ? null : dados.agora[c.epgChave],
-              tv: tv, agoraRef: agoraRef, onTap: () => onCanal?.call(c));
+          return vnCartaoAoVivo(
+            c,
+            c.epgChave == null ? null : dados.agora[c.epgChave],
+            tv: tv,
+            agoraRef: agoraRef,
+            onTap: () => onCanal?.call(c),
+          );
         },
       ),
       VnFileira(
@@ -373,7 +409,11 @@ class InicioView extends StatelessWidget {
             lateral: tv ? VnEsp.lateralTv : VnEsp.lateralCel,
             children: [
               for (final (id, nome) in dados.categoriasAoVivo)
-                VnChip(texto: limparNomeCategoria(nome), icone: Icons.live_tv_rounded, onTap: () => onCategoriaAoVivo?.call(id)),
+                VnChip(
+                  texto: limparNomeCategoria(nome),
+                  icone: Icons.live_tv_rounded,
+                  onTap: () => onCategoriaAoVivo?.call(id),
+                ),
             ],
           ),
         ),
@@ -424,8 +464,12 @@ class InicioView extends StatelessWidget {
               separatorBuilder: (_, _) => const SizedBox(width: VnEsp.gapFileiraCel),
               itemBuilder: (_, i) {
                 final c = dados.aoVivo[i];
-                return vnCartaoAoVivo(c, c.epgChave == null ? null : dados.agora[c.epgChave],
-                    agoraRef: agoraRef, onTap: () => onCanal?.call(c));
+                return vnCartaoAoVivo(
+                  c,
+                  c.epgChave == null ? null : dados.agora[c.epgChave],
+                  agoraRef: agoraRef,
+                  onTap: () => onCanal?.call(c),
+                );
               },
             ),
           )
@@ -469,14 +513,26 @@ class _HeroTv extends StatefulWidget {
 class _HeroTvState extends State<_HeroTv> {
   int _i = 0;
   Timer? _t;
+  Timer? _troca;
   bool _focoDentro = false;
+  bool _visivel = true;
 
   @override
   void initState() {
     super.initState();
     if (widget.autoplay) {
-      _t = Timer.periodic(const Duration(seconds: 8), (_) {
-        if (mounted && !_focoDentro && widget.itens.length > 1) setState(() => _i = (_i + 1) % widget.itens.length);
+      // `setInterval(…,6000)`: some (opacity .5s), troca aos 450 ms e volta. Não troca com o texto focado.
+      _t = Timer.periodic(VnAnim.destaqueTv, (_) {
+        if (!mounted || _focoDentro || widget.itens.length < 2) return;
+        setState(() => _visivel = false);
+        _troca = Timer(VnAnim.destaqueTroca, () {
+          if (mounted) {
+            setState(() {
+              _i = (_i + 1) % widget.itens.length;
+              _visivel = true;
+            });
+          }
+        });
       });
     }
   }
@@ -484,6 +540,7 @@ class _HeroTvState extends State<_HeroTv> {
   @override
   void dispose() {
     _t?.cancel();
+    _troca?.cancel();
     super.dispose();
   }
 
@@ -497,9 +554,20 @@ class _HeroTvState extends State<_HeroTv> {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 600),
-            child: VnImagem(key: ValueKey(h.id), url: h.capa, nome: h.titulo, tituloNoFallback: false, larguraCache: 1280),
+          // `#herobd`: capa com Ken Burns + brilho e o fade da troca.
+          AnimatedOpacity(
+            opacity: _visivel ? 1 : 0,
+            duration: VnAnim.destaqueFade,
+            curve: Curves.ease,
+            child: VnVideoFalso(
+              child: VnImagem(
+                key: ValueKey(h.id),
+                url: h.capa,
+                nome: h.titulo,
+                tituloNoFallback: false,
+                larguraCache: 1280,
+              ),
+            ),
           ),
           // .hero .bd .art::after
           const DecoratedBox(
@@ -529,46 +597,55 @@ class _HeroTvState extends State<_HeroTv> {
               canRequestFocus: false,
               skipTraversal: true,
               onFocusChange: (f) => setState(() => _focoDentro = f),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('${h.rotulo ?? 'Filme'} · Destaque da sua lista'.toUpperCase(), style: VnTipo.eyebrow(acc)),
-                  const SizedBox(height: 12),
-                  Text(h.titulo.toUpperCase(), maxLines: 2, overflow: TextOverflow.ellipsis, style: VnTipo.heroTv()),
-                  const SizedBox(height: 14),
-                  Wrap(
-                    spacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      if (h.ano != null) Text('${h.ano}', style: VnTipo.meta()),
-                      if (h.genero != null) VnTag(h.genero!),
-                      if (h.duracao != null) Text(h.duracao!, style: VnTipo.meta()),
-                      if (h.nota != null && h.nota! > 0) VnNota(h.nota!),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  FocusTraversalGroup(
-                    child: Row(
+              child: AnimatedOpacity(
+                opacity: _visivel ? 1 : 0,
+                duration: VnAnim.destaqueFade,
+                curve: Curves.ease,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('${h.rotulo ?? 'Filme'} · Destaque da sua lista'.toUpperCase(), style: VnTipo.eyebrow(acc)),
+                    const SizedBox(height: 12),
+                    Text(h.titulo.toUpperCase(), maxLines: 2, overflow: TextOverflow.ellipsis, style: VnTipo.heroTv()),
+                    const SizedBox(height: 14),
+                    Wrap(
+                      spacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        VnBotao(
-                          texto: 'Assistir',
-                          icone: Icons.play_arrow_rounded,
-                          primario: true,
-                          autofocus: true,
-                          onTap: () => widget.onAssistir?.call(h),
-                        ),
-                        const SizedBox(width: 12),
-                        VnBotao(
-                          texto: 'Minha lista',
-                          icone: fav ? Icons.favorite_rounded : Icons.add_rounded,
-                          onTap: () => widget.onFavoritar?.call(h),
-                        ),
-                        const SizedBox(width: 12),
-                        VnBotao(texto: 'Detalhes', icone: Icons.info_outline_rounded, onTap: () => widget.onDetalhes?.call(h)),
+                        if (h.ano != null) Text('${h.ano}', style: VnTipo.meta()),
+                        if (h.genero != null) VnTag(h.genero!),
+                        if (h.duracao != null) Text(h.duracao!, style: VnTipo.meta()),
+                        if (h.nota != null && h.nota! > 0) VnNota(h.nota!),
                       ],
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 20),
+                    FocusTraversalGroup(
+                      child: Row(
+                        children: [
+                          VnBotao(
+                            texto: 'Assistir',
+                            icone: Icons.play_arrow_rounded,
+                            primario: true,
+                            autofocus: true,
+                            onTap: () => widget.onAssistir?.call(h),
+                          ),
+                          const SizedBox(width: 12),
+                          VnBotao(
+                            texto: 'Minha lista',
+                            icone: fav ? Icons.favorite_rounded : Icons.add_rounded,
+                            onTap: () => widget.onFavoritar?.call(h),
+                          ),
+                          const SizedBox(width: 12),
+                          VnBotao(
+                            texto: 'Detalhes',
+                            icone: Icons.info_outline_rounded,
+                            onTap: () => widget.onDetalhes?.call(h),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -580,6 +657,7 @@ class _HeroTvState extends State<_HeroTv> {
                 for (var k = 0; k < widget.itens.length; k++)
                   AnimatedContainer(
                     duration: VnAnim.pontos,
+                    curve: Curves.ease,
                     margin: const EdgeInsets.only(left: 7),
                     width: k == _i ? 26 : 8,
                     height: 8,

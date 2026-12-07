@@ -59,12 +59,7 @@ class ItemReproducao {
 
 /// O que abrir no player: a fila (canais da categoria ou episódios) e a posição.
 class PedidoReproducao {
-  const PedidoReproducao({
-    required this.listaId,
-    required this.fila,
-    this.indice = 0,
-    this.porNumero,
-  });
+  const PedidoReproducao({required this.listaId, required this.fila, this.indice = 0, this.porNumero});
 
   final String listaId;
   final List<ItemReproducao> fila;
@@ -83,11 +78,7 @@ class FabricaReproducao {
 
   XtreamClient? get _x => lista.tipo == TipoLista.xtream
       ? XtreamClient(
-          XtreamCredenciais(
-            servidor: lista.servidor ?? '',
-            usuario: lista.usuario ?? '',
-            senha: lista.senha ?? '',
-          ),
+          XtreamCredenciais(servidor: lista.servidor ?? '', usuario: lista.usuario ?? '', senha: lista.senha ?? ''),
           uaDetectado: lista.uaDetectado,
           baseDetectada: lista.baseDetectada,
         )

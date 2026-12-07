@@ -42,12 +42,7 @@ FabricaReproducao? fabricaAtual(WidgetRef ref) {
 }
 
 /// Abre um canal ao vivo; a fila é a categoria dele (para ↑/↓ e a lista lateral).
-Future<void> abrirCanal(
-  BuildContext context,
-  WidgetRef ref,
-  CanalRow canal, {
-  List<CanalRow>? fila,
-}) async {
+Future<void> abrirCanal(BuildContext context, WidgetRef ref, CanalRow canal, {List<CanalRow>? fila}) async {
   final f = fabricaAtual(ref);
   final lista = ref.read(listaAtivaProvider);
   if (f == null || lista == null) return;
@@ -99,7 +94,9 @@ Future<void> abrirEpisodios(
   final f = fabricaAtual(ref);
   final lista = ref.read(listaAtivaProvider);
   if (f == null || lista == null || episodios.isEmpty) return;
-  final itens = [for (final e in episodios) f.episodio(e, serieNome: serieNome, capaSerie: capaSerie, categoriaId: categoriaId)];
+  final itens = [
+    for (final e in episodios) f.episodio(e, serieNome: serieNome, capaSerie: capaSerie, categoriaId: categoriaId),
+  ];
   if (!context.mounted) return;
   await _abrirPlayer(context, ref, PedidoReproducao(listaId: lista.id, fila: itens, indice: indice));
 }
@@ -161,5 +158,13 @@ Future<void> continuarProgresso(BuildContext context, WidgetRef ref, ProgressoRo
     await context.push('${Rotas.serie}/${Uri.encodeComponent(serieId)}');
     return;
   }
-  await abrirEpisodios(context, ref, episodios: eps, indice: i, serieNome: s.nome, capaSerie: s.capa, categoriaId: s.categoriaId);
+  await abrirEpisodios(
+    context,
+    ref,
+    episodios: eps,
+    indice: i,
+    serieNome: s.nome,
+    capaSerie: s.capa,
+    categoriaId: s.categoriaId,
+  );
 }

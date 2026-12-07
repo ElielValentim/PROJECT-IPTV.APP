@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
@@ -19,10 +20,8 @@ BoxDecoration _caixa() => BoxDecoration(
   boxShadow: const [BoxShadow(color: Color(0x99000000), blurRadius: 30)],
 );
 
-Text _rotuloK(String t) => Text(
-  t.toUpperCase(),
-  style: AppText.sora(10.5, peso: 600, cor: AppColors.mu).copyWith(letterSpacing: 1.5),
-);
+Text _rotuloK(String t) =>
+    Text(t.toUpperCase(), style: AppText.sora(10.5, peso: 600, cor: AppColors.mu).copyWith(letterSpacing: 1.5));
 
 // ---------------------------------------------------------------------------
 // Cartão "Próximo episódio"
@@ -68,15 +67,19 @@ class _CartaoProximoEpisodioState extends State<CartaoProximoEpisodio> with Sing
     super.initState();
     final c = widget.contagem;
     if (c != null && c > 0) {
-      _anim = AnimationController(vsync: this, duration: Duration(seconds: c))
-        ..addListener(() => setState(() {}))
-        ..addStatusListener((s) {
-          if (s == AnimationStatus.completed && !_disparou) {
-            _disparou = true;
-            widget.onProximo(true);
-          }
-        })
-        ..forward();
+      _anim =
+          AnimationController(
+              vsync: this,
+              duration: Duration(seconds: c),
+            )
+            ..addListener(() => setState(() {}))
+            ..addStatusListener((s) {
+              if (s == AnimationStatus.completed && !_disparou) {
+                _disparou = true;
+                widget.onProximo(true);
+              }
+            })
+            ..forward();
     }
   }
 
@@ -116,46 +119,58 @@ class _CartaoProximoEpisodioState extends State<CartaoProximoEpisodio> with Sing
         widget.onProximo(false);
       },
     );
-    return Container(
-      width: widget.compacto ? null : 400,
-      padding: const EdgeInsets.all(14),
-      decoration: _caixa(),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(width: widget.compacto ? 96 : 132, child: miniatura),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _rotuloK('Próximo episódio'),
-                    const SizedBox(height: 3),
-                    Text(widget.titulo, maxLines: 2, overflow: TextOverflow.ellipsis,
-                        style: AppText.sora(14, peso: 700, cor: Colors.white)),
-                    if (widget.sinopse != null && widget.sinopse!.isNotEmpty)
-                      Text(widget.sinopse!, maxLines: 1, overflow: TextOverflow.ellipsis,
-                          style: AppText.sora(12, cor: AppColors.mu, altura: 1.4)),
-                  ],
+    // `.p-next{animation:din .35s}`
+    return VnEntradaDireita(
+      duracao: VnAnim.dinProximo,
+      child: Container(
+        width: widget.compacto ? null : 400,
+        padding: const EdgeInsets.all(14),
+        decoration: _caixa(),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(width: widget.compacto ? 96 : 132, child: miniatura),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _rotuloK('Próximo episódio'),
+                      const SizedBox(height: 3),
+                      Text(
+                        widget.titulo,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.sora(14, peso: 700, cor: Colors.white),
+                      ),
+                      if (widget.sinopse != null && widget.sinopse!.isNotEmpty)
+                        Text(
+                          widget.sinopse!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.sora(12, cor: AppColors.mu, altura: 1.4),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            alignment: WrapAlignment.end,
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              OutlinedButton(onPressed: widget.onAssistirCreditos, child: const Text('Assistir créditos')),
-              principal,
-            ],
-          ),
-        ],
+              ],
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton(onPressed: widget.onAssistirCreditos, child: const Text('Assistir créditos')),
+                principal,
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -183,7 +198,10 @@ class _BotaoBarra extends StatelessWidget {
   Widget build(BuildContext context) => FilledButton(
     autofocus: autofocus,
     onPressed: onTap,
-    style: ButtonStyle(padding: const WidgetStatePropertyAll(EdgeInsets.zero), backgroundColor: WidgetStatePropertyAll(destaque)),
+    style: ButtonStyle(
+      padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+      backgroundColor: WidgetStatePropertyAll(destaque),
+    ),
     child: ClipRRect(
       borderRadius: BorderRadius.circular(14),
       child: Stack(
@@ -250,28 +268,33 @@ class _BotaoPularAberturaState extends State<BotaoPularAbertura> {
   }
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: Colors.transparent,
-    child: InkWell(
-      focusNode: _no,
-      borderRadius: BorderRadius.circular(12),
-      onTap: widget.onTap,
-      onFocusChange: (f) => setState(() => _foco = f),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
-        decoration: BoxDecoration(
-          color: _foco ? Colors.white : const Color(0x9E0A0912),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: const Color(0xBFFFFFFF), width: 1.5),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.skip_next_rounded, color: _foco ? Colors.black : Colors.white),
-            const SizedBox(width: 8),
-            Text(widget.rotulo, style: AppText.sora(14.5, peso: 700, cor: _foco ? Colors.black : Colors.white)),
-          ],
+  // `.p-skip{animation:din .3s}`; `:focus{background:#fff;color:#000}` (.18s ease).
+  Widget build(BuildContext context) => VnEntradaDireita(
+    duracao: VnAnim.dinPular,
+    child: Material(
+      color: Colors.transparent,
+      child: InkWell(
+        focusNode: _no,
+        borderRadius: BorderRadius.circular(12),
+        onTap: widget.onTap,
+        onFocusChange: (f) => setState(() => _foco = f),
+        child: AnimatedContainer(
+          duration: VnAnim.foco,
+          curve: VnAnim.curvaFoco,
+          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
+          decoration: BoxDecoration(
+            color: _foco ? Colors.white : const Color(0x9E0A0912),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xBFFFFFFF), width: 1.5),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.skip_next_rounded, color: _foco ? Colors.black : Colors.white),
+              const SizedBox(width: 8),
+              Text(widget.rotulo, style: AppText.sora(14.5, peso: 700, cor: _foco ? Colors.black : Colors.white)),
+            ],
+          ),
         ),
       ),
     ),
@@ -306,7 +329,13 @@ class EpisodioPainel {
 
 /// Abas de temporada + lista. O episódio atual vem destacado e focado.
 class PainelEpisodios extends StatefulWidget {
-  const PainelEpisodios({super.key, required this.episodios, required this.atual, required this.onEscolher, this.titulo});
+  const PainelEpisodios({
+    super.key,
+    required this.episodios,
+    required this.atual,
+    required this.onEscolher,
+    this.titulo,
+  });
   final List<EpisodioPainel> episodios;
   final int atual;
   final ValueChanged<int> onEscolher;
@@ -375,8 +404,12 @@ class _PainelEpisodiosState extends State<PainelEpisodios> {
                   title: Row(
                     children: [
                       Expanded(
-                        child: Text('${e.numero}. ${e.titulo}', maxLines: 1, overflow: TextOverflow.ellipsis,
-                            style: AppText.sora(13.5, peso: 600, cor: Colors.white)),
+                        child: Text(
+                          '${e.numero}. ${e.titulo}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.sora(13.5, peso: 600, cor: Colors.white),
+                        ),
                       ),
                       if (e.concluido) Icon(Icons.check_circle_rounded, size: 18, color: destaque),
                       if (e.duracao != null)
@@ -390,8 +423,12 @@ class _PainelEpisodiosState extends State<PainelEpisodios> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       if (e.sinopse != null && e.sinopse!.isNotEmpty)
-                        Text(e.sinopse!, maxLines: 1, overflow: TextOverflow.ellipsis,
-                            style: AppText.sora(11.5, cor: AppColors.mu)),
+                        Text(
+                          e.sinopse!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.sora(11.5, cor: AppColors.mu),
+                        ),
                       if (e.progresso > 0 && !e.concluido)
                         Padding(
                           padding: const EdgeInsets.only(top: 5),
@@ -514,11 +551,16 @@ class CamadaAindaAssistindo extends StatelessWidget {
             _rotuloK(serie),
             const SizedBox(height: 8),
             Text.rich(
-              TextSpan(children: [
-                const TextSpan(text: 'Ainda está assistindo '),
-                TextSpan(text: serie, style: const TextStyle(fontWeight: FontWeight.w800)),
-                const TextSpan(text: '?'),
-              ]),
+              TextSpan(
+                children: [
+                  const TextSpan(text: 'Ainda está assistindo '),
+                  TextSpan(
+                    text: serie,
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  const TextSpan(text: '?'),
+                ],
+              ),
               textAlign: TextAlign.center,
               style: AppText.unbounded(20, peso: 700, cor: Colors.white),
             ),
@@ -585,46 +627,50 @@ class PainelPosVideo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final destaque = Theme.of(context).colorScheme.primary;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _rotuloK(chamada),
-        const SizedBox(height: 6),
-        Text('Você também pode gostar', style: AppText.unbounded(20, peso: 700, cor: Colors.white)),
-        const SizedBox(height: 12),
-        if (sugestoes.isNotEmpty)
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (var i = 0; i < sugestoes.length; i++)
-                Expanded(
-                  child: Padding(
-                    padding: EdgeInsets.only(right: i == sugestoes.length - 1 ? 0 : 12),
-                    child: _CartaoSugestao(
-                      s: sugestoes[i],
-                      autofocus: i == 0,
-                      destaque: destaque,
-                      onTap: () => onSugestao(sugestoes[i]),
+    // `.p-post{animation:din .4s}`
+    return VnEntradaDireita(
+      duracao: VnAnim.dinPos,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _rotuloK(chamada),
+          const SizedBox(height: 6),
+          Text('Você também pode gostar', style: AppText.unbounded(20, peso: 700, cor: Colors.white)),
+          const SizedBox(height: 12),
+          if (sugestoes.isNotEmpty)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var i = 0; i < sugestoes.length; i++)
+                  Expanded(
+                    child: Padding(
+                      padding: EdgeInsets.only(right: i == sugestoes.length - 1 ? 0 : 12),
+                      child: _CartaoSugestao(
+                        s: sugestoes[i],
+                        autofocus: i == 0,
+                        destaque: destaque,
+                        onTap: () => onSugestao(sugestoes[i]),
+                      ),
                     ),
                   ),
-                ),
+              ],
+            ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton(
+                autofocus: sugestoes.isEmpty,
+                onPressed: onAssistirCreditos,
+                child: const Text('Assistir créditos'),
+              ),
+              OutlinedButton(onPressed: onVoltar, child: const Text('Voltar ao catálogo')),
             ],
           ),
-        const SizedBox(height: 14),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            OutlinedButton(
-              autofocus: sugestoes.isEmpty,
-              onPressed: onAssistirCreditos,
-              child: const Text('Assistir créditos'),
-            ),
-            OutlinedButton(onPressed: onVoltar, child: const Text('Voltar ao catálogo')),
-          ],
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -649,8 +695,7 @@ class _CartaoSugestaoState extends State<_CartaoSugestao> {
     borderRadius: BorderRadius.circular(12),
     onTap: widget.onTap,
     onFocusChange: (f) => setState(() => _foco = f),
-    child: AnimatedContainer(
-      duration: const Duration(milliseconds: 150),
+    child: Container(
       padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(12),
@@ -667,10 +712,19 @@ class _CartaoSugestaoState extends State<_CartaoSugestao> {
             ),
           ),
           const SizedBox(height: 6),
-          Text(widget.s.titulo, maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: AppText.sora(12.5, peso: 600, cor: Colors.white)),
+          Text(
+            widget.s.titulo,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppText.sora(12.5, peso: 600, cor: Colors.white),
+          ),
           if (widget.s.info != null)
-            Text(widget.s.info!, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.sora(11, cor: AppColors.mu)),
+            Text(
+              widget.s.info!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppText.sora(11, cor: AppColors.mu),
+            ),
         ],
       ),
     ),
@@ -695,14 +749,14 @@ class CarregandoTitulo extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              SizedBox(
-                width: 56,
-                height: 56,
-                child: const VnGiro(),
-              ),
+              SizedBox(width: 56, height: 56, child: const VnGiro()),
               if (titulo != null) ...[
                 const SizedBox(height: 12),
-                Text(titulo!, textAlign: TextAlign.center, style: AppText.sora(15, peso: 700, cor: Colors.white)),
+                Text(
+                  titulo!,
+                  textAlign: TextAlign.center,
+                  style: AppText.sora(15, peso: 700, cor: Colors.white),
+                ),
                 const SizedBox(height: 2),
                 Text('Carregando…', style: AppText.sora(12, cor: AppColors.mu)),
               ],
@@ -721,26 +775,32 @@ class RippleSalto extends StatelessWidget {
   final int segundos;
 
   @override
+  // `.p-rip{top:50%;width:110px;animation:pop .3s}` `.l{left:12%}` `.r{right:12%}`.
   Widget build(BuildContext context) => IgnorePointer(
-    child: Align(
-      alignment: esquerda ? const Alignment(-0.7, 0) : const Alignment(0.7, 0),
-      child: TweenAnimationBuilder<double>(
-        key: ValueKey('$esquerda$segundos'),
-        tween: Tween(begin: 0.8, end: 1),
-        duration: const Duration(milliseconds: 250),
-        builder: (_, v, child) => Transform.scale(scale: v, child: child),
-        child: Container(
-          width: 110,
-          height: 110,
-          decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.14), shape: BoxShape.circle),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(esquerda ? Icons.fast_rewind_rounded : Icons.fast_forward_rounded, color: Colors.white),
-              Text('${esquerda ? '−' : '+'}$segundos s', style: AppText.sora(12, peso: 700, cor: Colors.white)),
-            ],
+    child: LayoutBuilder(
+      builder: (_, c) => Stack(
+        children: [
+          Positioned(
+            left: esquerda ? c.maxWidth * .12 : null,
+            right: esquerda ? null : c.maxWidth * .12,
+            top: c.maxHeight / 2 - 55,
+            child: VnPop(
+              key: ValueKey('$esquerda$segundos'),
+              child: Container(
+                width: 110,
+                height: 110,
+                decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.14), shape: BoxShape.circle),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(esquerda ? Icons.fast_rewind_rounded : Icons.fast_forward_rounded, color: Colors.white),
+                    Text('${esquerda ? '−' : '+'}$segundos s', style: AppText.sora(12, peso: 700, cor: Colors.white)),
+                  ],
+                ),
+              ),
+            ),
           ),
-        ),
+        ],
       ),
     ),
   );
@@ -834,5 +894,70 @@ class _AvisoPuloAutomaticoState extends State<AvisoPuloAutomatico> {
         ),
       ],
     ),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Gaveta do player (`.drawer`)
+// ---------------------------------------------------------------------------
+
+/// `.drawer`: na TV desliza da direita (340 px); no celular sobe de baixo (58% da
+/// altura, cantos de 26 px). `transition:transform .3s` (ease), na ida e na volta.
+/// Fundo `rgba(14,12,24,.94)` com `backdrop-filter:blur(20px)` (sem o desfoque
+/// quando "Reduzir animações" está ligada).
+Future<T?> mostrarGaveta<T>(
+  BuildContext context, {
+  required bool tv,
+  required WidgetBuilder builder,
+  bool desfoque = true,
+}) {
+  return showGeneralDialog<T>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: 'Fechar',
+    barrierColor: Colors.transparent,
+    transitionDuration: VnAnim.gaveta,
+    pageBuilder: (ctx, a, _) {
+      final tam = MediaQuery.sizeOf(ctx);
+      final raio = tv ? BorderRadius.zero : const BorderRadius.vertical(top: Radius.circular(26));
+      Widget caixa = Container(
+        width: tv ? 340 : tam.width,
+        height: tv ? tam.height : tam.height * .58,
+        padding: const EdgeInsets.fromLTRB(22, 30, 22, 22),
+        decoration: BoxDecoration(
+          color: const Color(0xF00E0C18),
+          borderRadius: raio,
+          border: tv
+              ? const Border(left: BorderSide(color: VnCor.linha))
+              : const Border(top: BorderSide(color: VnCor.linha)),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: SafeArea(top: false, child: builder(ctx)),
+        ),
+      );
+      if (desfoque) {
+        caixa = ClipRRect(
+          borderRadius: raio,
+          child: BackdropFilter(filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20), child: caixa),
+        );
+      }
+      // `transform:translateX(100%)` (da própria gaveta) → `none`.
+      return Align(
+        alignment: tv ? Alignment.centerRight : Alignment.bottomCenter,
+        child: AnimatedBuilder(
+          animation: a,
+          child: caixa,
+          builder: (_, f) {
+            // A volta também é `ease` no sentido do movimento (como a transição do CSS).
+            final t = a.status == AnimationStatus.reverse
+                ? 1 - Curves.ease.transform(1 - a.value)
+                : Curves.ease.transform(a.value);
+            return FractionalTranslation(translation: tv ? Offset(1 - t, 0) : Offset(0, 1 - t), child: f);
+          },
+        ),
+      );
+    },
+    transitionBuilder: (_, _, _, filho) => filho,
   );
 }

@@ -346,7 +346,8 @@ class _CaixaBusca extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 4),
-                        Container(width: 2, height: 22, color: acc),
+                        // `.s-box .caret{animation:pulse 1s infinite}`
+                        VnPulso(duracao: VnAnim.pulsoCursor, child: Container(width: 2, height: 22, color: acc)),
                       ],
                     ),
                   ),

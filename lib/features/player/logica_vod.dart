@@ -123,10 +123,8 @@ class AcumuladorSalto {
 
   /// Registra um salto. Se o anterior terminou há pouco, eles se somam.
   void registrar(double antes, double depois, DateTime agora) {
-    final emSequencia = _ultimo != null &&
-        agora.difference(_ultimo!) <= intervalo &&
-        _destino != null &&
-        (antes - _destino!).abs() < 4;
+    final emSequencia =
+        _ultimo != null && agora.difference(_ultimo!) <= intervalo && _destino != null && (antes - _destino!).abs() < 4;
     if (!emSequencia) _origem = antes;
     _destino = depois;
     _ultimo = agora;
@@ -156,11 +154,7 @@ class InicioCreditos {
 
   /// Posição em que começam os créditos, ou `null` se a duração é desconhecida.
   /// [aprendido]: segundos antes do fim em que a pessoa costuma pular.
-  static Duration? calcular({
-    required Duration duracao,
-    required bool serie,
-    List<int> aprendido = const [],
-  }) {
+  static Duration? calcular({required Duration duracao, required bool serie, List<int> aprendido = const []}) {
     if (duracao <= Duration.zero) return null;
     Duration antes;
     final media = mediaAntecedencia(aprendido);
