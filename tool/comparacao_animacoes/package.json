@@ -1,0 +1,7 @@
+{
+  "name": "comparacao-animacoes",
+  "private": true,
+  "type": "module",
+  "description": "Captura quadros das animações do protótipo (Chrome sem janela) para comparar com o app.",
+  "dependencies": { "playwright-core": "^1.50.0" }
+}

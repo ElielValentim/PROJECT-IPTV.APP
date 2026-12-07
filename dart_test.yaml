@@ -1,2 +1,6 @@
 tags:
   golden:
+  # Quadros para os GIFs de comparação com o protótipo (escrevem em docs/, fora do Git).
+  # Gerar: flutter test --run-skipped --tags comparacao --update-goldens test/comparacao
+  comparacao:
+    skip: "Só sob demanda (gera os quadros de docs/comparacao)."

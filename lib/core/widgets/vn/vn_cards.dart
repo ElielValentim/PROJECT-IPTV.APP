@@ -36,53 +36,54 @@ class VnPosterCard extends StatelessWidget {
     final acc = vnAcc(context);
     final arte = AspectRatio(
       aspectRatio: 2 / 3,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(VnRaio.poster),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            VnImagem(url: capa, nome: titulo, rotulo: rotulo, larguraCache: tv ? 300 : 240),
+            if (onFavoritar != null)
+              Positioned(
+                top: 8,
+                right: 8,
+                child: GestureDetector(
+                  onTap: onFavoritar,
+                  child: Container(
+                    width: 26,
+                    height: 26,
+                    decoration: const BoxDecoration(color: VnCor.fav, shape: BoxShape.circle),
+                    child: Icon(
+                      favorito ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                      size: 15,
+                      color: favorito ? acc : Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    // Sem [largura], ocupa a largura disponível (grade). Nas fileiras, passe
+    // `VnTam.posterCel.width` / `VnTam.posterTv.width`.
+    // O foco (anel, brilho e `scale(1.07)`) fica no `.pcard` inteiro: capa e título.
+    return SizedBox(
+      width: largura,
       child: VnFoco(
         raio: VnRaio.poster,
         escala: tv ? VnAnim.escalaFocoPoster : 1,
         autofocus: autofocus,
         onTap: onTap,
         onLongPress: onFavoritar,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(VnRaio.poster),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              VnImagem(url: capa, nome: titulo, rotulo: rotulo, larguraCache: tv ? 300 : 240),
-              if (onFavoritar != null)
-                Positioned(
-                  top: 8,
-                  right: 8,
-                  child: GestureDetector(
-                    onTap: onFavoritar,
-                    child: Container(
-                      width: 26,
-                      height: 26,
-                      decoration: const BoxDecoration(color: VnCor.fav, shape: BoxShape.circle),
-                      child: Icon(
-                        favorito ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                        size: 15,
-                        color: favorito ? acc : Colors.white,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            arte,
+            const SizedBox(height: 8),
+            Text(titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: VnTipo.capa()),
+          ],
         ),
-      ),
-    );
-    // Sem [largura], ocupa a largura disponível (grade). Nas fileiras, passe
-    // `VnTam.posterCel.width` / `VnTam.posterTv.width`.
-    return SizedBox(
-      width: largura,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          arte,
-          const SizedBox(height: 8),
-          Text(titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: VnTipo.capa()),
-        ],
       ),
     );
   }
@@ -195,7 +196,13 @@ double vnAlturaLcard({bool tv = false}) => (tv ? VnTam.lcardTv.height : VnTam.lc
 
 /// `.chlogo` — logo do canal num bloco colorido (iniciais quando não há imagem).
 class VnLogoCanal extends StatelessWidget {
-  const VnLogoCanal({super.key, required this.nome, this.logo, this.tamanho = VnTam.logoCanal, this.raio = VnRaio.logoCanal});
+  const VnLogoCanal({
+    super.key,
+    required this.nome,
+    this.logo,
+    this.tamanho = VnTam.logoCanal,
+    this.raio = VnRaio.logoCanal,
+  });
   final String nome;
   final String? logo;
   final double tamanho;
@@ -228,8 +235,13 @@ class VnLogoCanal extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(3),
         child: FittedBox(
-          child: Text(_sigla,
-              style: VnTipo.unbounded(12, peso: 800).copyWith(shadows: const [Shadow(color: Color(0x66000000), blurRadius: 6)])),
+          child: Text(
+            _sigla,
+            style: VnTipo.unbounded(
+              12,
+              peso: 800,
+            ).copyWith(shadows: const [Shadow(color: Color(0x66000000), blurRadius: 6)]),
+          ),
         ),
       ),
     );
@@ -311,7 +323,11 @@ class VnLinhaCanal extends StatelessWidget {
           children: [
             SizedBox(
               width: 26,
-              child: Text(numero?.toString() ?? '', textAlign: TextAlign.right, style: VnTipo.sora(12, cor: VnCor.numCanal)),
+              child: Text(
+                numero?.toString() ?? '',
+                textAlign: TextAlign.right,
+                style: VnTipo.sora(12, cor: VnCor.numCanal),
+              ),
             ),
             const SizedBox(width: 12),
             VnLogoCanal(nome: nome, logo: logo),
@@ -320,23 +336,26 @@ class VnLinhaCanal extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(nome, maxLines: 1, overflow: TextOverflow.ellipsis, style: VnTipo.sora(13.5, peso: 600, altura: 1.25)),
+                  Text(
+                    nome,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: VnTipo.sora(13.5, peso: 600, altura: 1.25),
+                  ),
                   if (programa != null && programa!.isNotEmpty) ...[
                     const SizedBox(height: 2),
-                    Text(programa!,
-                        maxLines: 1, overflow: TextOverflow.ellipsis, style: VnTipo.sora(11.5, cor: VnCor.mu, altura: 1.25)),
+                    Text(
+                      programa!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: VnTipo.sora(11.5, cor: VnCor.mu, altura: 1.25),
+                    ),
                   ],
-                  if (progresso != null) ...[
-                    const SizedBox(height: 6),
-                    VnPbar(valor: progresso!),
-                  ],
+                  if (progresso != null) ...[const SizedBox(height: 6), VnPbar(valor: progresso!)],
                 ],
               ),
             ),
-            if (favorito) ...[
-              const SizedBox(width: 12),
-              Icon(Icons.favorite_rounded, size: 18, color: acc),
-            ],
+            if (favorito) ...[const SizedBox(width: 12), Icon(Icons.favorite_rounded, size: 18, color: acc)],
             if (catchup) ...[
               const SizedBox(width: 12),
               const Icon(Icons.history_rounded, size: 18, color: VnCor.ciano),

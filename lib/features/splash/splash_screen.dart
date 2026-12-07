@@ -78,8 +78,10 @@ class VnSplash extends StatelessWidget {
 
 /// Estado do `pop` no instante [t] (0–1, já com a curva): opacidade, escala,
 /// desfoque (px) e força do brilho rosa (0–1).
+/// O navegador não mistura `blur()` com `drop-shadow()`: o filtro troca de uma
+/// vez na metade do progresso (medido no Chrome: `blur(10px)` até 50%, depois o brilho).
 ({double opacidade, double escala, double desfoque, double brilho}) vnPop(double t) =>
-    (opacidade: t, escala: .85 + .15 * t, desfoque: 10 * (1 - t), brilho: t);
+    (opacidade: t, escala: .85 + .15 * t, desfoque: t < .5 ? 10 : 0, brilho: t < .5 ? 0 : 1);
 
 /// `@keyframes pop{from{opacity:0;transform:scale(.85);filter:blur(10px)}
 /// to{opacity:1;transform:none;filter:drop-shadow(0 0 40px rgba(255,61,200,.35))}}`,
@@ -125,7 +127,7 @@ class _LogoPopState extends State<_LogoPop> with SingleTickerProviderStateMixin 
             ),
             child: f,
           );
-          if (!widget.reduzir && p.desfoque > .05) {
+          if (!widget.reduzir && p.desfoque > 0) {
             w = ImageFiltered(imageFilter: ui.ImageFilter.blur(sigmaX: p.desfoque, sigmaY: p.desfoque), child: w);
           }
           return Opacity(
