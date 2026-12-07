@@ -87,8 +87,22 @@ ThemeData construirTema(Color destaque) {
     fontFamily: 'Sora',
     textTheme: textos,
     focusColor: destaque.withValues(alpha: 0.22),
-    highlightColor: destaque.withValues(alpha: 0.12),
-    splashColor: destaque.withValues(alpha: 0.12),
+    // O protótipo não tem ondulação (ripple) nem brilho de toque.
+    splashFactory: NoSplash.splashFactory,
+    highlightColor: Colors.transparent,
+    splashColor: Colors.transparent,
+    hoverColor: Colors.transparent,
+    // Troca de tela instantânea (o `go()` do protótipo só redesenha).
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {
+        TargetPlatform.android: SemTransicao(),
+        TargetPlatform.iOS: SemTransicao(),
+        TargetPlatform.windows: SemTransicao(),
+        TargetPlatform.linux: SemTransicao(),
+        TargetPlatform.macOS: SemTransicao(),
+        TargetPlatform.fuchsia: SemTransicao(),
+      },
+    ),
     dividerColor: AppColors.line,
     appBarTheme: AppBarTheme(
       backgroundColor: AppColors.bg,
@@ -271,4 +285,28 @@ ThemeData construirTema(Color destaque) {
       side: const BorderSide(color: AppColors.line),
     ),
   );
+}
+
+/// Transição de página nenhuma (troca de tela instantânea, como no protótipo).
+class SemTransicao extends PageTransitionsBuilder {
+  const SemTransicao();
+
+  @override
+  Duration get transitionDuration => Duration.zero;
+
+  @override
+  Duration get reverseTransitionDuration => Duration.zero;
+
+  @override
+  Widget buildTransitions<T>(PageRoute<T> route, BuildContext context, Animation<double> animation,
+          Animation<double> secondaryAnimation, Widget child) =>
+      child;
+}
+
+/// Rolagem sem o efeito de borda do Android (stretch/glow): o protótipo não tem.
+class VnRolagem extends MaterialScrollBehavior {
+  const VnRolagem();
+
+  @override
+  Widget buildOverscrollIndicator(BuildContext context, Widget child, ScrollableDetails details) => child;
 }

@@ -197,7 +197,7 @@ class _CadastroScreenState extends ConsumerState<CadastroScreen> {
             _enviando
                 ? const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 30, vertical: 12),
-                    child: SizedBox(height: 22, width: 22, child: CircularProgressIndicator(strokeWidth: 2.5)),
+                    child: VnGiro(tamanho: 22, espessura: 2.5),
                   )
                 : VnBotao(texto: 'Criar conta', primario: true, onTap: _criar, sufixo: Icons.chevron_right_rounded),
             VnBotao(texto: 'Já tenho conta', onTap: () => Navigator.of(context).maybePop()),

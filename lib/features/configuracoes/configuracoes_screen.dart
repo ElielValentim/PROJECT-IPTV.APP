@@ -752,10 +752,9 @@ class _PlayerState extends ConsumerState<_Player> {
         ]),
         _titulo('PRÉVIA NA TV AO VIVO'),
         _cartao([
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Prévia com som'),
-            value: s.previaComSom,
+          VnLinhaConfig(
+            titulo: 'Prévia com som',
+            valor: s.previaComSom,
             onChanged: (v) => _salvar(s.copyWith(previaComSom: v)),
           ),
         ]),
@@ -904,11 +903,10 @@ class _ParentalState extends ConsumerState<_Parental> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _cartao([
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Bloquear conteúdo adulto automaticamente'),
-            subtitle: const Text('Categorias com "adult", "xxx", "+18" ou "adulto" pedem o PIN.'),
-            value: s.bloquearAdulto,
+          VnLinhaConfig(
+            titulo: 'Bloquear conteúdo adulto automaticamente',
+            subtitulo: 'Categorias com "adult", "xxx", "+18" ou "adulto" pedem o PIN.',
+            valor: s.bloquearAdulto,
             onChanged: (v) => ref.read(settingsProvider.notifier).atualizar(s.copyWith(bloquearAdulto: v)),
           ),
           const SizedBox(height: 8),

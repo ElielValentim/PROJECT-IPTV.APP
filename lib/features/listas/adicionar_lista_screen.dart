@@ -334,7 +334,7 @@ class _AdicionarListaScreenState extends ConsumerState<AdicionarListaScreen>
               _ocupado
                   ? const Padding(
                       padding: EdgeInsets.symmetric(horizontal: 30, vertical: 12),
-                      child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5)),
+                      child: VnGiro(tamanho: 22, espessura: 2.5),
                     )
                   : VnBotao(
                       texto: _editando ? 'Salvar alterações' : 'Conectar lista',

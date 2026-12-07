@@ -344,7 +344,7 @@ class VodView extends StatelessWidget {
                         ),
                   delegate: SliverChildBuilderDelegate(
                     (ctx, i) => i >= itens.length
-                        ? const Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)))
+                        ? const Center(child: VnGiro(tamanho: 20, espessura: 2))
                         : Align(alignment: Alignment.topLeft, child: cartao(itens[i])),
                     childCount: itens.length + (temMais ? 1 : 0),
                   ),

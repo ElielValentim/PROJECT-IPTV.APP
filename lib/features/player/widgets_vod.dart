@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/comuns.dart';
+import '../../core/widgets/vn/vn.dart';
 
 /// Componentes do player de filmes e séries (estilo Netflix), separados do
 /// player para poderem ser testados sem vídeo.
@@ -394,12 +395,7 @@ class _PainelEpisodiosState extends State<PainelEpisodios> {
                       if (e.progresso > 0 && !e.concluido)
                         Padding(
                           padding: const EdgeInsets.only(top: 5),
-                          child: LinearProgressIndicator(
-                            value: e.progresso.clamp(0.0, 1.0),
-                            minHeight: 3,
-                            borderRadius: BorderRadius.circular(3),
-                            backgroundColor: Colors.white.withValues(alpha: 0.15),
-                          ),
+                          child: VnPbar(valor: e.progresso.clamp(0.0, 1.0), altura: 3),
                         ),
                     ],
                   ),
@@ -692,7 +688,6 @@ class CarregandoTitulo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final destaque = Theme.of(context).colorScheme.primary;
     return IgnorePointer(
       child: ColoredBox(
         color: titulo == null ? Colors.transparent : const Color(0x8C000000),
@@ -703,11 +698,7 @@ class CarregandoTitulo extends StatelessWidget {
               SizedBox(
                 width: 56,
                 height: 56,
-                child: CircularProgressIndicator(
-                  strokeWidth: 4,
-                  color: destaque,
-                  backgroundColor: Colors.white.withValues(alpha: 0.15),
-                ),
+                child: const VnGiro(),
               ),
               if (titulo != null) ...[
                 const SizedBox(height: 12),

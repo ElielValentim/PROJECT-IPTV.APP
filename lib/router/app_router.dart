@@ -92,27 +92,27 @@ final routerProvider = Provider<GoRouter>((ref) {
     redirect: redirecionar,
     routes: [
       GoRoute(path: Rotas.splash, builder: (_, _) => const SplashScreen()),
-      GoRoute(path: Rotas.login, pageBuilder: (_, s) => paginaFade(const LoginScreen(), s)),
-      GoRoute(path: Rotas.cadastro, pageBuilder: (_, s) => paginaFade(const CadastroScreen(), s)),
-      GoRoute(path: Rotas.aguardando, pageBuilder: (_, s) => paginaFade(const AguardandoScreen(), s)),
-      GoRoute(path: Rotas.bloqueado, pageBuilder: (_, s) => paginaFade(const BloqueadoScreen(), s)),
-      GoRoute(path: Rotas.vencido, pageBuilder: (_, s) => paginaFade(const VencidoScreen(), s)),
-      GoRoute(path: Rotas.manutencao, pageBuilder: (_, s) => paginaFade(const ManutencaoScreen(), s)),
-      GoRoute(path: Rotas.atualizacao, pageBuilder: (_, s) => paginaFade(const AtualizacaoScreen(), s)),
-      GoRoute(path: Rotas.limiteTelas, pageBuilder: (_, s) => paginaFade(const LimiteTelasScreen(), s)),
-      GoRoute(path: Rotas.offline, pageBuilder: (_, s) => paginaFade(const OfflineScreen(), s)),
-      GoRoute(path: Rotas.naoConfigurado, pageBuilder: (_, s) => paginaFade(const NaoConfiguradoScreen(), s)),
-      GoRoute(path: Rotas.nomeAparelho, pageBuilder: (_, s) => paginaFade(const NomeAparelhoScreen(), s)),
+      GoRoute(path: Rotas.login, pageBuilder: (_, s) => paginaSemTransicao(const LoginScreen(), s)),
+      GoRoute(path: Rotas.cadastro, pageBuilder: (_, s) => paginaSemTransicao(const CadastroScreen(), s)),
+      GoRoute(path: Rotas.aguardando, pageBuilder: (_, s) => paginaSemTransicao(const AguardandoScreen(), s)),
+      GoRoute(path: Rotas.bloqueado, pageBuilder: (_, s) => paginaSemTransicao(const BloqueadoScreen(), s)),
+      GoRoute(path: Rotas.vencido, pageBuilder: (_, s) => paginaSemTransicao(const VencidoScreen(), s)),
+      GoRoute(path: Rotas.manutencao, pageBuilder: (_, s) => paginaSemTransicao(const ManutencaoScreen(), s)),
+      GoRoute(path: Rotas.atualizacao, pageBuilder: (_, s) => paginaSemTransicao(const AtualizacaoScreen(), s)),
+      GoRoute(path: Rotas.limiteTelas, pageBuilder: (_, s) => paginaSemTransicao(const LimiteTelasScreen(), s)),
+      GoRoute(path: Rotas.offline, pageBuilder: (_, s) => paginaSemTransicao(const OfflineScreen(), s)),
+      GoRoute(path: Rotas.naoConfigurado, pageBuilder: (_, s) => paginaSemTransicao(const NaoConfiguradoScreen(), s)),
+      GoRoute(path: Rotas.nomeAparelho, pageBuilder: (_, s) => paginaSemTransicao(const NomeAparelhoScreen(), s)),
       GoRoute(
         path: Rotas.conectarLista,
-        pageBuilder: (_, s) => paginaFade(AdicionarListaScreen(editar: s.extra is ListaConfig ? s.extra! as ListaConfig : null), s),
+        pageBuilder: (_, s) => paginaSemTransicao(AdicionarListaScreen(editar: s.extra is ListaConfig ? s.extra! as ListaConfig : null), s),
       ),
-      GoRoute(path: Rotas.preparandoLista, pageBuilder: (_, s) => paginaFade(const PreparandoListaScreen(), s)),
+      GoRoute(path: Rotas.preparandoLista, pageBuilder: (_, s) => paginaSemTransicao(const PreparandoListaScreen(), s)),
       GoRoute(
         path: '${Rotas.ajustes}/:secao',
         pageBuilder: (_, s) {
           final secao = SecaoConfig.values.where((e) => e.name == s.pathParameters['secao']).firstOrNull;
-          return paginaFade(
+          return paginaSemTransicao(
             secao == null ? const TelaNaoEncontrada(titulo: 'Seção não encontrada') : SecaoConfigScreen(secao: secao),
             s,
           );
@@ -123,7 +123,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         pageBuilder: (_, s) {
           final extra = s.extra;
           final pedido = extra is PedidoReproducao ? extra : ref.read(ultimoPedidoProvider);
-          return paginaFade(
+          return paginaSemTransicao(
             pedido != null ? PlayerScreen(pedido: pedido) : const _PlayerSemPedido(),
             s,
           );
@@ -147,11 +147,11 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(path: Rotas.config, pageBuilder: (_, _) => const NoTransitionPage(child: ConfiguracoesScreen())),
           GoRoute(
             path: '${Rotas.filme}/:id',
-            pageBuilder: (_, s) => paginaFade(FilmeDetalheScreen(id: s.pathParameters['id']!), s),
+            pageBuilder: (_, s) => paginaSemTransicao(FilmeDetalheScreen(id: s.pathParameters['id']!), s),
           ),
           GoRoute(
             path: '${Rotas.serie}/:id',
-            pageBuilder: (_, s) => paginaFade(SerieDetalheScreen(id: s.pathParameters['id']!), s),
+            pageBuilder: (_, s) => paginaSemTransicao(SerieDetalheScreen(id: s.pathParameters['id']!), s),
           ),
           GoRoute(path: Rotas.minhaLista, pageBuilder: (_, _) => const NoTransitionPage(child: MinhaListaScreen())),
         ],
@@ -161,13 +161,8 @@ final routerProvider = Provider<GoRouter>((ref) {
   );
 });
 
-/// Transição padrão (fade curto, leve em TV Box).
-CustomTransitionPage<void> paginaFade(Widget child, GoRouterState state) => CustomTransitionPage(
-  key: state.pageKey,
-  child: child,
-  transitionDuration: const Duration(milliseconds: 180),
-  transitionsBuilder: (_, a, _, c) => FadeTransition(opacity: a, child: c),
-);
+/// Troca de tela instantânea, como no protótipo (`go()` só redesenha).
+NoTransitionPage<void> paginaSemTransicao(Widget child, GoRouterState state) => NoTransitionPage(key: state.pageKey, child: child);
 
 /// Sem nada para tocar: volta sozinho em vez de mostrar uma tela vazia.
 class _PlayerSemPedido extends StatefulWidget {

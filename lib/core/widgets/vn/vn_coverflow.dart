@@ -62,32 +62,118 @@ class VnCoverflow extends StatefulWidget {
   State<VnCoverflow> createState() => _VnCoverflowState();
 }
 
+/// Estado visual de um cartão do carrossel (`coverflow()` do protótipo, para o deslocamento [o]).
+class VnCfEstado {
+  const VnCfEstado({required this.x, required this.z, required this.rot, required this.escala, required this.opacidade, required this.brilho});
+
+  /// `translateX(o·passo)`.
+  final double x;
+
+  /// `translateZ(−a·140px)`.
+  final double z;
+
+  /// `rotateY(−o·28deg)` (graus).
+  final double rot;
+
+  /// `scale(a ? .86 : 1)`.
+  final double escala;
+
+  /// `opacity: a>2 ? 0 : 1−a·.18`.
+  final double opacidade;
+
+  /// `filter: brightness(1−a·.25)`.
+  final double brilho;
+
+  factory VnCfEstado.para(int o, double passo) {
+    final a = o.abs();
+    return VnCfEstado(
+      x: o * passo,
+      z: -a * 140,
+      rot: -o * 28,
+      escala: a == 0 ? 1 : .86,
+      opacidade: a > 2 ? 0 : 1 - a * .18,
+      brilho: 1 - a * .25,
+    );
+  }
+
+  /// Interpolação do navegador: transform com [tt] (curva da marca, .55 s);
+  /// opacidade e brilho com [to] (ease, .5 s).
+  static VnCfEstado lerp(VnCfEstado de, VnCfEstado para, double tt, double to) {
+    double l(double a, double b, double t) => a + (b - a) * t;
+    return VnCfEstado(
+      x: l(de.x, para.x, tt),
+      z: l(de.z, para.z, tt),
+      rot: l(de.rot, para.rot, tt),
+      escala: l(de.escala, para.escala, tt),
+      opacidade: l(de.opacidade, para.opacidade, to),
+      brilho: l(de.brilho, para.brilho, to),
+    );
+  }
+
+  /// Matriz equivalente a `translateX translateZ rotateY scale` com `perspective:1100px`.
+  /// No Flutter o eixo Z é invertido em relação ao CSS (+z afasta), e o
+  /// `rotateY` também (por isso os sinais trocados).
+  Matrix4 matriz() => Matrix4.identity()
+    ..setEntry(3, 2, 1 / 1100)
+    ..translateByDouble(x, 0, -z, 1)
+    ..rotateY(-rot * math.pi / 180)
+    ..scaleByDouble(escala, escala, 1, 1);
+}
+
+/// Deslocamento circular do cartão [k] em relação ao central [i] (`o>n/2 → o−=n`).
+int vnCfDesloc(int k, int i, int n) {
+  var o = k - i;
+  if (o > n / 2) o -= n;
+  if (o < -n / 2) o += n;
+  return o;
+}
+
 class _VnCoverflowState extends State<VnCoverflow> with SingleTickerProviderStateMixin {
   late final AnimationController _anim = AnimationController(vsync: this, duration: VnAnim.coverflow);
-  double _pos = 0; // posição contínua (índice)
-  double _de = 0;
-  double _para = 0;
+  int _i = 0; // `S.cfI`
+  List<VnCfEstado> _de = const [];
+  List<VnCfEstado> _para = const [];
   Timer? _auto;
-  DateTime _ultimaInteracao = DateTime.fromMillisecondsSinceEpoch(0);
   bool _focado = false;
-  double _arrasto = 0;
+  bool _dedo = false; // `cf.matches(':hover')` no toque
+  double? _x0;
 
   List<VnDestaque> get _itens => widget.itens.length > 7 ? widget.itens.sublist(0, 7) : widget.itens;
   int get _n => _itens.length;
-  int get _atual => _n == 0 ? 0 : ((_para.round() % _n) + _n) % _n;
+  int get _atual => _n == 0 ? 0 : ((_i % _n) + _n) % _n;
+  double get _passo => widget.tv ? VnTam.coverflowPassoTv : VnTam.coverflowPassoCel;
+
+  List<VnCfEstado> _alvos() => [for (var k = 0; k < _n; k++) VnCfEstado.para(vnCfDesloc(k, _atual, _n), _passo)];
+
+  /// Estado de cada cartão agora (para recomeçar uma transição interrompida do ponto atual).
+  List<VnCfEstado> _agora() {
+    if (_de.length != _n || _para.length != _n) return _alvos();
+    final ms = _anim.value * VnAnim.coverflow.inMilliseconds;
+    final tt = VnAnim.curvaCoverflow.transform(_anim.value);
+    final to = Curves.ease.transform((ms / VnAnim.coverflowOpacidade.inMilliseconds).clamp(0.0, 1.0));
+    return [for (var k = 0; k < _n; k++) VnCfEstado.lerp(_de[k], _para[k], tt, to)];
+  }
 
   @override
   void initState() {
     super.initState();
-    _anim.addListener(() {
-      setState(() => _pos = _de + (_para - _de) * VnAnim.curvaCoverflow.transform(_anim.value));
-    });
+    _de = _para = _alvos();
+    _anim.value = 1;
     if (widget.autoplay) {
+      // `setInterval(()=>{if(cf.matches(':hover')||cf.contains(document.activeElement))return;S.cfI++;…},4500)`
       _auto = Timer.periodic(VnAnim.autoCoverflow, (_) {
-        if (!mounted || _n < 2) return;
-        if (DateTime.now().difference(_ultimaInteracao) < const Duration(seconds: 10)) return;
-        _ir(1, automatico: true);
+        if (!mounted || _n < 2 || _focado || _dedo) return;
+        _ir(1);
       });
+    }
+  }
+
+  @override
+  void didUpdateWidget(VnCoverflow old) {
+    super.didUpdateWidget(old);
+    if (old.itens.length != widget.itens.length || old.tv != widget.tv) {
+      _de = _para = _alvos();
+      _anim.value = 1;
     }
   }
 
@@ -98,20 +184,18 @@ class _VnCoverflowState extends State<VnCoverflow> with SingleTickerProviderStat
     super.dispose();
   }
 
-  void _ir(int passos, {bool automatico = false}) {
+  void _ir(int passos) {
     if (_n < 2) return;
-    if (!automatico) _ultimaInteracao = DateTime.now();
-    _de = _pos;
-    _para = _para.roundToDouble() + passos;
+    final atual = _agora();
+    setState(() {
+      _i += passos;
+      _de = atual;
+      _para = _alvos();
+    });
     _anim.forward(from: 0);
   }
 
-  void _irPara(int k) {
-    var o = k - _atual;
-    if (o > _n / 2) o -= _n;
-    if (o < -_n / 2) o += _n;
-    _ir(o);
-  }
+  void _irPara(int k) => _ir(vnCfDesloc(k, _atual, _n));
 
   KeyEventResult _tecla(FocusNode n, KeyEvent e) {
     if (e is! KeyDownEvent && e is! KeyRepeatEvent) return KeyEventResult.ignored;
@@ -135,93 +219,53 @@ class _VnCoverflowState extends State<VnCoverflow> with SingleTickerProviderStat
   Widget build(BuildContext context) {
     if (_n == 0) return const SizedBox.shrink();
     final acc = vnAcc(context);
-    final passo = widget.tv ? VnTam.coverflowPassoTv : VnTam.coverflowPassoCel;
     final card = VnTam.coverflow;
     final cur = _itens[_atual];
+    final anelFoco = _focado && FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
 
-    // Ordena do mais distante para o central (o central por cima).
-    final ordem = List.generate(_n, (k) => k);
-    double desloc(int k) {
-      var o = k - _pos;
-      o = o - (o / _n).roundToDouble() * _n; // volta ao intervalo (-n/2, n/2]
-      return o;
-    }
-
-    ordem.sort((a, b) => desloc(b).abs().compareTo(desloc(a).abs()));
+    // `z-index:10−a` muda na hora (não está na `transition`): ordena pelo destino.
+    final ordem = List.generate(_n, (k) => k)
+      ..sort((a, b) => vnCfDesloc(b, _atual, _n).abs().compareTo(vnCfDesloc(a, _atual, _n).abs()));
 
     final palco = SizedBox(
       height: VnTam.coverflowAltura,
       child: LayoutBuilder(
         builder: (context, c) {
           final cx = c.maxWidth / 2;
-          return Stack(
-            clipBehavior: Clip.none,
-            children: [
-              for (final k in ordem)
-                Builder(builder: (_) {
-                  final o = desloc(k);
-                  final a = o.abs();
-                  if (a > 3) return const SizedBox.shrink();
-                  final opac = a > 2 ? (1 - (a - 2)).clamp(0.0, 1.0) * (1 - 2 * .18) : (1 - a * .18);
-                  final m = Matrix4.identity();
-                  if (widget.reduzirAnimacoes) {
-                    m.translateByDouble(o * passo * 1.75, 0, 0, 1);
-                  } else {
-                    m
-                      ..setEntry(3, 2, 1 / 1100)
-                      // CSS: translateZ(-a*140px) rotateY(-o*28deg). No Flutter o eixo Z
-                      // da perspectiva é invertido: +z afasta.
-                      ..translateByDouble(o * passo, 0, a * 140, 1)
-                      ..rotateY(o * 28 * math.pi / 180);
-                    final s = a < 1 ? 1 - .14 * a : .86;
-                    m.scaleByDouble(s, s, 1, 1);
-                  }
-                  final central = a < .5;
-                  return Positioned(
-                    left: cx - card.width / 2,
-                    top: 10,
-                    width: card.width,
-                    height: card.height,
-                    child: Opacity(
-                      opacity: opac.clamp(0.0, 1.0),
-                      child: Transform(
-                        alignment: Alignment.center,
-                        transform: m,
-                        child: GestureDetector(
-                          onTap: () => central ? widget.onAbrir(_itens[k]) : _irPara(k),
-                          child: RepaintBoundary(
-                            child: AnimatedContainer(
-                              duration: VnAnim.foco,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(VnRaio.coverflow),
-                                boxShadow: central && _focado ? VnSombra.foco(acc) : VnSombra.coverflow,
-                                border: central && _focado ? Border.all(color: acc, width: 3) : null,
-                              ),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(VnRaio.coverflow),
-                                child: Stack(
-                                  fit: StackFit.expand,
-                                  children: [
-                                    VnImagem(
-                                      url: _itens[k].capa,
-                                      nome: _itens[k].titulo,
-                                      rotulo: _itens[k].rotulo,
-                                      larguraCache: 400,
-                                      tamanhoTitulo: 20,
-                                    ),
-                                    // filter:brightness(1 - a*.25)
-                                    if (a > 0.01) ColoredBox(color: Colors.black.withValues(alpha: (a * .25).clamp(0, .75))),
-                                  ],
-                                ),
+          return AnimatedBuilder(
+            animation: _anim,
+            builder: (_, _) {
+              final estados = _agora();
+              return Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  for (final k in ordem)
+                    if (estados[k].opacidade > 0.001)
+                      Positioned(
+                        left: cx - card.width / 2,
+                        top: 10,
+                        width: card.width,
+                        height: card.height,
+                        child: Opacity(
+                          opacity: estados[k].opacidade.clamp(0.0, 1.0),
+                          child: Transform(
+                            alignment: Alignment.center,
+                            transform: estados[k].matriz(),
+                            child: GestureDetector(
+                              onTap: () => k == _atual ? widget.onAbrir(_itens[k]) : _irPara(k),
+                              child: _CartaoCf(
+                                item: _itens[k],
+                                brilho: estados[k].brilho,
+                                // `.cf .it` não anima o box-shadow: o foco troca a sombra na hora.
+                                foco: k == _atual && anelFoco ? acc : null,
                               ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  );
-                }),
-            ],
+                ],
+              );
+            },
           );
         },
       ),
@@ -233,19 +277,27 @@ class _VnCoverflowState extends State<VnCoverflow> with SingleTickerProviderStat
       onKeyEvent: _tecla,
       onFocusChange: (f) {
         setState(() => _focado = f);
-        if (f) Scrollable.ensureVisible(context, alignment: .2, duration: VnAnim.foco);
+        if (f && FocusManager.instance.highlightMode == FocusHighlightMode.traditional) {
+          Scrollable.ensureVisible(context, alignment: .2, duration: VnAnim.foco, curve: VnAnim.curvaFoco);
+        }
       },
-      child: GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onHorizontalDragStart: (_) => _arrasto = 0,
-        onHorizontalDragUpdate: (d) => _arrasto += d.delta.dx,
-        onHorizontalDragEnd: (d) {
-          final v = d.primaryVelocity ?? 0;
-          if (_arrasto < -40 || v < -300) {
-            _ir(1);
-          } else if (_arrasto > 40 || v > 300) {
-            _ir(-1);
-          }
+      // `pointerdown`/`pointerup`: deslizar mais de 30 px troca o cartão.
+      child: Listener(
+        onPointerDown: (e) {
+          _x0 = e.position.dx;
+          _dedo = true;
+        },
+        onPointerUp: (e) {
+          _dedo = false;
+          final x0 = _x0;
+          _x0 = null;
+          if (x0 == null) return;
+          final dx = e.position.dx - x0;
+          if (dx.abs() > VnAnim.deslizeCoverflow) _ir(dx < 0 ? 1 : -1);
+        },
+        onPointerCancel: (_) {
+          _dedo = false;
+          _x0 = null;
         },
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -260,6 +312,7 @@ class _VnCoverflowState extends State<VnCoverflow> with SingleTickerProviderStat
                   for (var k = 0; k < _n; k++)
                     AnimatedContainer(
                       duration: VnAnim.pontos,
+                      curve: Curves.ease,
                       margin: const EdgeInsets.symmetric(horizontal: 3),
                       width: k == _atual ? 18 : 6,
                       height: 6,
@@ -298,6 +351,37 @@ class _VnCoverflowState extends State<VnCoverflow> with SingleTickerProviderStat
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Cartão do carrossel: arte com `brightness` (camada preta) e, no foco, o anel do CSS.
+class _CartaoCf extends StatelessWidget {
+  const _CartaoCf({required this.item, required this.brilho, this.foco});
+  final VnDestaque item;
+  final double brilho;
+  final Color? foco;
+
+  @override
+  Widget build(BuildContext context) {
+    final cartao = DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(VnRaio.coverflow),
+        boxShadow: foco == null ? VnSombra.coverflow : null,
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(VnRaio.coverflow),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            VnImagem(url: item.capa, nome: item.titulo, rotulo: item.rotulo, larguraCache: 400, tamanhoTitulo: 20),
+            if (brilho < .999) ColoredBox(color: Colors.black.withValues(alpha: (1 - brilho).clamp(0.0, 1.0))),
+          ],
+        ),
+      ),
+    );
+    return RepaintBoundary(
+      child: foco == null ? cartao : CustomPaint(foregroundPainter: PintorAnelFoco(foco!, VnRaio.coverflow, 1), child: cartao),
     );
   }
 }

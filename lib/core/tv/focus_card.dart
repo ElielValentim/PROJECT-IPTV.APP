@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../theme/vn_tokens.dart';
+import '../widgets/vn/vn_base.dart';
 import 'tv_keys.dart';
 
 /// Item focável usado em todo o app: funciona com toque (celular) e com
@@ -18,7 +20,7 @@ class FocusCard extends StatefulWidget {
     this.focusNode,
     this.autofocus = false,
     this.raio = 14,
-    this.escala = 1.06,
+    this.escala = 1.0,
     this.alinhamentoRolagem = 0.5,
     this.selecionado = false,
     this.mostrarBorda = true,
@@ -89,12 +91,9 @@ class _FocusCardState extends State<FocusCard> {
     setState(() => _focado = focado);
     widget.onFocusChange?.call(focado);
     if (focado) {
-      Scrollable.ensureVisible(
-        context,
-        alignment: widget.alinhamentoRolagem,
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOut,
-      );
+      if (FocusManager.instance.highlightMode == FocusHighlightMode.traditional) {
+        Scrollable.ensureVisible(context, alignment: widget.alinhamentoRolagem, duration: VnAnim.foco, curve: VnAnim.curvaFoco);
+      }
     } else {
       _pressionando = false;
     }
@@ -104,6 +103,8 @@ class _FocusCardState extends State<FocusCard> {
   Widget build(BuildContext context) {
     final destaque = Theme.of(context).colorScheme.primary;
     final ativo = _focado || widget.selecionado;
+    final tv = VnModo.ehTv(context);
+    final anel = _focado && FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
     return Focus(
       focusNode: widget.focusNode,
       autofocus: widget.autofocus,
@@ -113,40 +114,31 @@ class _FocusCardState extends State<FocusCard> {
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         onLongPress: widget.onLongPress,
+        // Foco do protótipo: anel + brilho, 0,18 s ease (sem escala, salvo pedido explícito).
         child: AnimatedScale(
-          scale: _focado ? widget.escala : 1,
-          duration: const Duration(milliseconds: 160),
-          curve: Curves.easeOutCubic,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(widget.raio + 2),
-              color: _focado ? widget.corFundoFoco : null,
-              border: widget.mostrarBorda
-                  ? Border.all(
-                      color: _focado
-                          ? destaque
-                          : (widget.selecionado
-                                ? destaque.withValues(alpha: 0.5)
-                                : Colors.transparent),
-                      width: 2.5,
-                    )
-                  : null,
-              boxShadow: _focado
-                  ? [
-                      BoxShadow(
-                        color: destaque.withValues(alpha: 0.45),
-                        blurRadius: 22,
-                        spreadRadius: 1,
-                      ),
-                    ]
-                  : null,
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(widget.raio),
-              child: DefaultTextStyle.merge(
-                style: TextStyle(color: ativo ? Colors.white : null),
-                child: widget.child,
+          scale: anel && tv ? widget.escala : 1,
+          duration: VnAnim.foco,
+          curve: VnAnim.curvaFoco,
+          child: VnAnelFoco(
+            ativo: anel && widget.mostrarBorda,
+            tv: tv,
+            raio: widget.raio,
+            child: AnimatedContainer(
+              duration: VnAnim.foco,
+              curve: VnAnim.curvaFoco,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(widget.raio),
+                color: _focado ? widget.corFundoFoco : null,
+                border: widget.mostrarBorda && widget.selecionado && !_focado
+                    ? Border.all(color: destaque.withValues(alpha: 0.5), width: 2)
+                    : null,
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(widget.raio),
+                child: DefaultTextStyle.merge(
+                  style: TextStyle(color: ativo ? Colors.white : null),
+                  child: widget.child,
+                ),
               ),
             ),
           ),

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../constants.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
+import 'vn/vn_animacoes.dart';
 
 /// Logo oficial (somente redimensionado — nunca recriado).
 class LogoVnexus extends StatelessWidget {
@@ -154,28 +155,13 @@ class ImagemRede extends StatelessWidget {
   }
 }
 
-/// Indicador de carregamento com texto opcional.
+/// Carregando no estilo do protótipo (anel `p-load` girando, sem o indicador do Material).
 class Carregando extends StatelessWidget {
   const Carregando({super.key, this.texto});
   final String? texto;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const SizedBox(
-          width: 36,
-          height: 36,
-          child: CircularProgressIndicator(strokeWidth: 3),
-        ),
-        if (texto != null) ...[
-          const SizedBox(height: 16),
-          Text(texto!, style: AppText.sora(14, cor: AppColors.mu)),
-        ],
-      ],
-    ),
-  );
+  Widget build(BuildContext context) => VnCarregando(texto: texto);
 }
 
 /// Estado vazio ou de erro, com ação opcional (ex.: "Tentar novamente").
@@ -287,21 +273,5 @@ class FaixaGradiente extends StatelessWidget {
   );
 }
 
-void mostrarMensagem(BuildContext context, String texto, {bool erro = false}) {
-  ScaffoldMessenger.maybeOf(context)
-    ?..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            Icon(
-              erro ? Icons.error_outline : Icons.check_circle_outline,
-              color: erro ? AppColors.erro : AppColors.sucesso,
-            ),
-            const SizedBox(width: 12),
-            Expanded(child: Text(texto)),
-          ],
-        ),
-      ),
-    );
-}
+/// Aviso rápido: o `.toast` do protótipo (caixa branca embaixo, 2 s na tela).
+void mostrarMensagem(BuildContext context, String texto, {bool erro = false}) => VnToast.mostrar(context, texto);

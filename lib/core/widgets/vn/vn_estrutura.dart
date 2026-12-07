@@ -155,15 +155,11 @@ class VnBottomNav extends StatelessWidget {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Container(
-                          decoration: i == selecionado
-                              ? BoxDecoration(boxShadow: [BoxShadow(color: acc.withValues(alpha: .55), blurRadius: 12)])
-                              : null,
-                          child: Icon(
-                            i == selecionado ? (itens[i].iconeAtivo ?? itens[i].icone) : itens[i].icone,
-                            size: 22,
-                            color: i == selecionado ? acc : VnCor.tabInativa,
-                          ),
+                        // `.tabbar button.on svg{color:var(--acc);filter:drop-shadow(0 0 8px var(--acc))}` (sem transição).
+                        _IconeTab(
+                          icone: i == selecionado ? (itens[i].iconeAtivo ?? itens[i].icone) : itens[i].icone,
+                          ativo: i == selecionado,
+                          acc: acc,
                         ),
                         const SizedBox(height: 4),
                         Text(itens[i].rotulo,
@@ -178,6 +174,27 @@ class VnBottomNav extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _IconeTab extends StatelessWidget {
+  const _IconeTab({required this.icone, required this.ativo, required this.acc});
+  final IconData icone;
+  final bool ativo;
+  final Color acc;
+
+  @override
+  Widget build(BuildContext context) {
+    final i = Icon(icone, size: 22, color: ativo ? acc : VnCor.tabInativa);
+    if (!ativo) return i;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        // drop-shadow 8px = σ 4, na forma do ícone.
+        ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: 4, sigmaY: 4), child: Icon(icone, size: 22, color: acc)),
+        i,
+      ],
     );
   }
 }
@@ -287,7 +304,8 @@ class _BotaoRailState extends State<_BotaoRail> {
           child: IgnorePointer(
             child: AnimatedOpacity(
               opacity: _foco ? 1 : 0,
-              duration: const Duration(milliseconds: 150),
+              duration: VnAnim.dicaMenu, // `.rail .tip{transition:.15s}`
+              curve: Curves.ease,
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(color: const Color(0xFF1B1828), borderRadius: BorderRadius.circular(8)),

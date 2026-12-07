@@ -352,7 +352,7 @@ class _CaixaBusca extends StatelessWidget {
                   ),
           ),
           if (buscando)
-            const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+            const VnGiro(tamanho: 18, espessura: 2)
           else
             const Icon(Icons.mic_none_rounded, size: 20, color: VnCor.tx),
         ],

@@ -9,6 +9,7 @@ import 'core/tv/garantir_foco.dart';
 import 'data/local/preferences.dart';
 import 'l10n/app_localizations.dart';
 import 'router/app_router.dart';
+import 'core/widgets/vn/vn.dart';
 
 class VnexusApp extends ConsumerWidget {
   const VnexusApp({super.key});
@@ -25,6 +26,7 @@ class VnexusApp extends ConsumerWidget {
       theme: construirTema(destaque.cor),
       darkTheme: construirTema(destaque.cor),
       themeMode: ThemeMode.dark,
+      scrollBehavior: const VnRolagem(),
       routerConfig: router,
       locale: const Locale('pt', 'BR'),
       supportedLocales: const [Locale('pt', 'BR'), Locale('pt')],
@@ -51,10 +53,13 @@ class VnexusApp extends ConsumerWidget {
         );
         return MediaQuery(
           data: mq.copyWith(textScaler: escala),
-          child: GarantirFocoTv(
-            ativo: isTv,
-            mudancas: router.routerDelegate,
-            child: child ?? const SizedBox.shrink(),
+          child: VnModo(
+            tv: isTv,
+            child: GarantirFocoTv(
+              ativo: isTv,
+              mudancas: router.routerDelegate,
+              child: child ?? const SizedBox.shrink(),
+            ),
           ),
         );
       },

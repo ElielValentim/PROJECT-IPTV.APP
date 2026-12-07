@@ -27,10 +27,10 @@ Future<void> _abrirPlayer(BuildContext context, WidgetRef ref, PedidoReproducao 
   await Navigator.of(context, rootNavigator: true).push(
     PageRouteBuilder<void>(
       settings: const RouteSettings(name: Rotas.player),
-      transitionDuration: const Duration(milliseconds: 220),
-      reverseTransitionDuration: const Duration(milliseconds: 180),
+      // Troca de tela instantânea, como no protótipo (`go('player')`).
+      transitionDuration: Duration.zero,
+      reverseTransitionDuration: Duration.zero,
       pageBuilder: (_, _, _) => PlayerScreen(pedido: pedido),
-      transitionsBuilder: (_, a, _, child) => FadeTransition(opacity: a, child: child),
     ),
   );
 }

@@ -8,6 +8,7 @@ import '../constants.dart';
 import '../device/device_profile.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
+import 'vn/vn_animacoes.dart';
 
 /// Abre o WhatsApp de suporte (no celular). Retorna `false` se não conseguir.
 Future<bool> abrirWhatsapp(String numero, {String? mensagem}) async {
@@ -24,9 +25,7 @@ Future<void> abrirWhatsappSuporte(BuildContext context, WidgetRef ref) async {
   final numero = ref.read(whatsappSuporteProvider);
   final ok = !ref.read(isTvProvider) && await abrirWhatsapp(numero, mensagem: 'Olá! Quero renovar minha mensalidade do VNEXUS TV.');
   if (!ok && context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Fale com o suporte no WhatsApp: ${formatarWhatsapp(numero)}')),
-    );
+    VnToast.mostrar(context, 'Fale com o suporte no WhatsApp: ${formatarWhatsapp(numero)}');
   }
 }
 
@@ -81,13 +80,7 @@ class SuporteWhatsapp extends ConsumerWidget {
       onPressed: () async {
         final ok = await abrirWhatsapp(numero, mensagem: mensagem);
         if (!ok && context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                'Não foi possível abrir o WhatsApp. Número: ${formatarWhatsapp(numero)}',
-              ),
-            ),
-          );
+          VnToast.mostrar(context, 'Não foi possível abrir o WhatsApp. Número: ${formatarWhatsapp(numero)}');
         }
       },
       icon: const Icon(Icons.chat_rounded, color: Color(0xFF25D366)),

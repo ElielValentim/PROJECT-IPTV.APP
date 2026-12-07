@@ -78,7 +78,7 @@ class LayoutAcesso extends ConsumerWidget {
     onTap: () async {
       final ok = await abrirWhatsapp(numero, mensagem: mensagemWhatsapp);
       if (!ok && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('WhatsApp: ${formatarWhatsapp(numero)}')));
+        VnToast.mostrar(context, 'WhatsApp: ${formatarWhatsapp(numero)}');
       }
     },
   );
@@ -183,7 +183,7 @@ class LayoutAcesso extends ConsumerWidget {
                 onTap: () async {
                   final ok = await abrirWhatsapp(numero, mensagem: mensagemWhatsapp);
                   if (!ok && context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('WhatsApp: ${formatarWhatsapp(numero)}')));
+                    VnToast.mostrar(context, 'WhatsApp: ${formatarWhatsapp(numero)}');
                   }
                 },
               ),

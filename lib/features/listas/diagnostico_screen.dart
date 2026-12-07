@@ -7,6 +7,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/versao.dart';
 import '../../core/widgets/comuns.dart';
+import '../../core/widgets/vn/vn.dart';
 import '../../data/iptv/net/diagnostico_conexao.dart';
 import '../../data/local/listas_store.dart';
 import '../../data/local/preferences.dart';
@@ -79,7 +80,7 @@ class _DiagnosticoScreenState extends ConsumerState<DiagnosticoScreen> {
               if (_rodando)
                 const Padding(
                   padding: EdgeInsets.all(24),
-                  child: Center(child: CircularProgressIndicator()),
+                  child: Center(child: VnGiro(tamanho: 40, espessura: 3)),
                 ),
               if (r != null)
                 for (final p in r.passos)

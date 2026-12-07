@@ -37,7 +37,7 @@ class _AcoesAcessoState extends ConsumerState<_AcoesAcesso> {
     crossAxisAlignment: CrossAxisAlignment.center,
     children: [
       _verificando
-          ? const Padding(padding: EdgeInsets.all(12), child: SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5)))
+          ? const Padding(padding: EdgeInsets.all(12), child: VnGiro(tamanho: 24, espessura: 2.5))
           : VnBotao(texto: widget.rotuloVerificar, icone: Icons.refresh_rounded, primario: true, autofocus: true, onTap: _verificar),
       if (widget.mostrarSair) ...[
         const SizedBox(height: 10),

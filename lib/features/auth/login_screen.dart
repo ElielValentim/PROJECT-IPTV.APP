@@ -90,7 +90,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             _enviando
                 ? const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 30, vertical: 12),
-                    child: SizedBox(height: 22, width: 22, child: CircularProgressIndicator(strokeWidth: 2.5)),
+                    child: VnGiro(tamanho: 22, espessura: 2.5),
                   )
                 : VnBotao(texto: 'Entrar', icone: null, primario: true, onTap: _entrar, sufixo: Icons.chevron_right_rounded),
             VnBotao(texto: 'Criar conta', onTap: _enviando ? () {} : () => context.push(Rotas.cadastro)),

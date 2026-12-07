@@ -57,3 +57,6 @@ android/key.properties
 android/.gradle/
 android/local.properties
 android/app/.cxx/
+
+# Regras do Claude Code (só no computador)
+CLAUDE.md

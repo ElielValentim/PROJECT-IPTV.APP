@@ -4,14 +4,35 @@ import 'package:flutter/services.dart';
 
 import '../../theme/vn_tokens.dart';
 import '../../tv/tv_keys.dart';
+import 'vn_animacoes.dart';
 
 /// Componentes base no estilo do protótipo.
 
 Color vnAcc(BuildContext context) => Theme.of(context).colorScheme.primary;
 
-/// Item focável: foco de TV com escala + anel e brilho na cor de destaque
-/// (`.app.tv [data-f]:focus{box-shadow:0 0 0 3px var(--acc),0 0 28px …}`).
-/// O anel não muda o layout.
+/// Diz aos componentes `vn/` se o app está no modo TV (anel de 3 px + brilho)
+/// ou celular (anel de 2 px). Fica no topo do app.
+class VnModo extends InheritedWidget {
+  const VnModo({super.key, required this.tv, required super.child});
+  final bool tv;
+
+  /// Sem [VnModo] acima: tela larga em paisagem conta como TV.
+  static bool ehTv(BuildContext context) {
+    final m = context.dependOnInheritedWidgetOfExactType<VnModo>();
+    if (m != null) return m.tv;
+    final s = MediaQuery.maybeSizeOf(context);
+    return s != null && s.width >= 960 && s.width > s.height;
+  }
+
+  @override
+  bool updateShouldNotify(VnModo old) => old.tv != tv;
+}
+
+/// Item focável com o foco do protótipo:
+/// - TV: `.app.tv [data-f]:focus{box-shadow:0 0 0 3px var(--acc),0 0 28px …}`;
+/// - celular: `.app.mobile [data-f]:focus-visible{box-shadow:0 0 0 2px var(--acc)}`;
+/// - `transition:transform .18s ease,box-shadow .18s ease`.
+/// Escala só onde o CSS manda (`.pcard`/`.lcard`/`.prof .p` na TV). O anel não muda o layout.
 class VnFoco extends StatefulWidget {
   const VnFoco({
     super.key,
@@ -66,8 +87,8 @@ class _VnFocoState extends State<VnFoco> {
 
   @override
   Widget build(BuildContext context) {
-    final acc = vnAcc(context);
-    final anel = _focado && widget.anel && _modoTeclado;
+    final tv = VnModo.ehTv(context);
+    final ativo = _focado && widget.anel && _modoTeclado;
     return Focus(
       focusNode: widget.focusNode,
       autofocus: widget.autofocus,
@@ -75,9 +96,9 @@ class _VnFocoState extends State<VnFoco> {
       onFocusChange: (f) {
         setState(() => _focado = f);
         widget.onFocusChange?.call(f);
-        // Só rola até o item quando o foco veio do controle/teclado (não do toque).
+        // Rola até o item só quando o foco veio do controle/teclado (`scrollIntoApp` do protótipo).
         if (f && _modoTeclado) {
-          Scrollable.ensureVisible(context, alignment: widget.alinhamento, duration: VnAnim.foco, curve: Curves.easeOut);
+          Scrollable.ensureVisible(context, alignment: widget.alinhamento, duration: VnAnim.foco, curve: VnAnim.curvaFoco);
         }
       },
       child: GestureDetector(
@@ -85,52 +106,78 @@ class _VnFocoState extends State<VnFoco> {
         onTap: widget.onTap,
         onLongPress: widget.onLongPress,
         child: AnimatedScale(
-          scale: anel ? widget.escala : 1,
+          scale: ativo && tv ? widget.escala : 1,
           duration: VnAnim.foco,
-          curve: Curves.easeOut,
-          child: AnimatedContainer(
-            duration: VnAnim.foco,
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(widget.raio)),
-            child: CustomPaint(
-              foregroundPainter: anel ? _AnelFoco(acc, widget.raio) : null,
-              child: widget.child,
-            ),
-          ),
+          curve: VnAnim.curvaFoco,
+          child: VnAnelFoco(ativo: ativo, tv: tv, raio: widget.raio, child: widget.child),
         ),
       ),
     );
   }
 }
 
-/// Anel de foco por fora do item: 3 px na cor de destaque + brilho de 28 px
-/// (`box-shadow:0 0 0 3px var(--acc),0 0 28px …`), sem pintar por cima do conteúdo.
-class _AnelFoco extends CustomPainter {
-  _AnelFoco(this.cor, this.raio);
+/// Anel de foco animado (0,18 s ease), pintado por fora do item.
+class VnAnelFoco extends StatelessWidget {
+  const VnAnelFoco({super.key, required this.ativo, required this.raio, required this.child, this.tv = true, this.cor});
+  final bool ativo;
+  final bool tv;
+  final double raio;
+  final Color? cor;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final acc = cor ?? vnAcc(context);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: ativo ? 1 : 0),
+      duration: VnAnim.foco,
+      curve: VnAnim.curvaFoco,
+      child: child,
+      builder: (_, t, c) => CustomPaint(
+        foregroundPainter: t <= 0 ? null : PintorAnelFoco(acc, raio, t, tv: tv),
+        child: c,
+      ),
+    );
+  }
+}
+
+/// `box-shadow` do foco interpolado como no navegador (de "sem sombra" até o final):
+/// anel de `3 px × t` (celular `2 px`) e brilho de `28 px × t` com a cor a 55 %,
+/// só do lado de fora do item.
+class PintorAnelFoco extends CustomPainter {
+  PintorAnelFoco(this.cor, this.raio, this.t, {this.tv = true});
   final Color cor;
   final double raio;
+  final double t;
+  final bool tv;
 
   @override
   void paint(Canvas canvas, Size size) {
     final base = RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(raio));
-    canvas.drawRRect(
-      base.inflate(7),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 10
-        ..color = cor.withValues(alpha: .35)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 9),
-    );
-    canvas.drawRRect(
-      base.inflate(1.5),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3
-        ..color = cor,
-    );
+    canvas.save();
+    // A sombra do CSS só aparece fora da caixa.
+    canvas.clipPath(Path.combine(
+      PathOperation.difference,
+      Path()..addRect((Offset.zero & size).inflate(80)),
+      Path()..addRRect(base),
+    ));
+    if (tv) {
+      final sigma = 14 * t; // blur 28px = 2σ
+      canvas.drawRRect(
+        base,
+        Paint()
+          ..color = cor.withValues(alpha: .55 * t)
+          ..maskFilter = sigma > 0 ? MaskFilter.blur(BlurStyle.normal, sigma) : null,
+      );
+    }
+    final esp = (tv ? 3.0 : 2.0) * t;
+    canvas.drawRRect(base.inflate(esp), Paint()..color = cor.withValues(alpha: t));
+    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(covariant _AnelFoco old) => old.cor != cor || old.raio != raio;
+  bool shouldRepaint(covariant PintorAnelFoco old) =>
+      old.cor != cor || old.raio != raio || old.t != t || old.tv != tv;
 }
 
 /// Arte gerada (fallback quando não há capa): gradiente na matiz do título,
@@ -321,15 +368,7 @@ class VnAoVivo extends StatefulWidget {
   State<VnAoVivo> createState() => _VnAoVivoState();
 }
 
-class _VnAoVivoState extends State<VnAoVivo> with SingleTickerProviderStateMixin {
-  late final _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200))..repeat(reverse: true);
-
-  @override
-  void dispose() {
-    _a.dispose();
-    super.dispose();
-  }
-
+class _VnAoVivoState extends State<VnAoVivo> {
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
@@ -337,8 +376,8 @@ class _VnAoVivoState extends State<VnAoVivo> with SingleTickerProviderStateMixin
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        FadeTransition(
-          opacity: Tween(begin: 1.0, end: .25).animate(_a),
+        // `.live-dot::before{animation:pulse 1.2s infinite}`
+        VnPulso(
           child: Container(width: 7, height: 7, decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle)),
         ),
         const SizedBox(width: 6),
@@ -735,8 +774,10 @@ class VnLinhaConfig extends StatelessWidget {
               const SizedBox(width: 20),
               ?direita,
               if (valor != null)
+                // `.tg{transition:.2s}` (ease): fundo e bolinha `left 3→23px`.
                 AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
+                  duration: VnAnim.chave,
+                  curve: Curves.ease,
                   width: 46,
                   height: 26,
                   padding: const EdgeInsets.all(3),

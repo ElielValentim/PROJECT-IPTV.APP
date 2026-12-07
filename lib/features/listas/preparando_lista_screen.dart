@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/comuns.dart';
+import '../../core/widgets/vn/vn.dart';
 import '../../data/iptv/sincronizador.dart';
 import '../../data/local/listas_store.dart';
 import '../../router/rotas.dart';
@@ -119,6 +120,9 @@ class _PreparandoListaScreenState extends ConsumerState<PreparandoListaScreen> {
                           fracao: i == idxAtual ? sync.progresso?.fracao : null,
                           cor: destaque,
                         ),
+                      // `.pbar` de 6 px com `--brand` (`transition:width .4s`).
+                      const SizedBox(height: 10),
+                      _BarraGeral(valor: etapas.isEmpty ? 0 : (idxAtual.clamp(0, etapas.length) + (sync.progresso?.fracao ?? 0).clamp(0.0, 1.0)) / etapas.length),
                       if (sync.progresso?.resumo != null) ...[
                         const SizedBox(height: 16),
                         Text(
@@ -139,6 +143,7 @@ class _PreparandoListaScreenState extends ConsumerState<PreparandoListaScreen> {
   }
 }
 
+/// `.step` do protótipo: acende (opacidade .35 → 1, `transition:.3s`) quando começa.
 class _LinhaEtapa extends StatelessWidget {
   const _LinhaEtapa({required this.texto, required this.estado, this.fracao, required this.cor});
   final String texto;
@@ -150,30 +155,52 @@ class _LinhaEtapa extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 26,
-            height: 26,
-            child: switch (estado) {
-              1 => Icon(Icons.check_circle_rounded, color: cor),
-              0 => CircularProgressIndicator(strokeWidth: 2.5, value: fracao),
-              _ => const Icon(Icons.radio_button_unchecked, color: AppColors.line),
+    return AnimatedOpacity(
+      opacity: estado == -1 ? .35 : 1,
+      duration: VnAnim.passo,
+      curve: Curves.ease,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(color: const Color(0x0AFFFFFF), borderRadius: BorderRadius.circular(12)),
+        child: Row(
+          children: [
+            Expanded(child: Text(texto, style: VnTipo.sora(13.5))),
+            const SizedBox(width: 12),
+            switch (estado) {
+              1 => const Icon(Icons.check_rounded, size: 16, color: Color(0xFF34D399)), // `.step.ok b{color:#34d399}`
+              0 when fracao != null => Text('${(fracao! * 100).round()}%', style: VnTipo.unbounded(13, peso: 600)),
+              0 => const VnGiro(tamanho: 16, espessura: 2),
+              _ => const SizedBox(width: 16),
             },
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Text(
-              texto,
-              style: AppText.sora(15, peso: estado == 0 ? 700 : 500, cor: estado == -1 ? AppColors.mu : AppColors.tx),
-            ),
-          ),
-          if (estado == 0 && fracao != null)
-            Text('${(fracao! * 100).round()}%', style: AppText.sora(13, cor: AppColors.mu)),
-        ],
+          ],
+        ),
       ),
     );
   }
+}
+
+class _BarraGeral extends StatelessWidget {
+  const _BarraGeral({required this.valor});
+  final double valor;
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(6),
+    child: Container(
+      height: 6,
+      color: VnCor.trilha,
+      alignment: Alignment.centerLeft,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(end: valor.clamp(0.0, 1.0)),
+        duration: VnAnim.barraPreparando,
+        curve: Curves.ease,
+        builder: (_, x, _) => FractionallySizedBox(
+          widthFactor: x,
+          heightFactor: 1,
+          child: const DecoratedBox(decoration: BoxDecoration(gradient: VnCor.brand)),
+        ),
+      ),
+    ),
+  );
 }

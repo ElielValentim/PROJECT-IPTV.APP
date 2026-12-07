@@ -63,13 +63,14 @@ Future<void> prepararTela(WidgetTester t, {required bool tv}) async {
 Widget appDemo(Widget filho, {required bool tv}) => MaterialApp(
   debugShowCheckedModeBanner: false,
   theme: construirTema(CorDestaque.magenta.cor),
+  scrollBehavior: const VnRolagem(),
   home: MediaQuery(
     data: MediaQueryData(
       size: tv ? tamTv : tamCelular,
       padding: tv ? EdgeInsets.zero : const EdgeInsets.only(top: 44, bottom: 20),
       devicePixelRatio: tv ? 1 : 2,
     ),
-    child: filho,
+    child: VnModo(tv: tv, child: filho),
   ),
 );
 

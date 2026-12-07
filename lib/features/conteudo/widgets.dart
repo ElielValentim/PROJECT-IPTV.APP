@@ -6,6 +6,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/tv/focus_card.dart';
 import '../../core/widgets/comuns.dart';
+import '../../core/widgets/vn/vn.dart';
 
 /// Capa vertical (filme/série) com título e nota.
 class CartaoCapa extends StatelessWidget {
@@ -38,7 +39,6 @@ class CartaoCapa extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final destaque = Theme.of(context).colorScheme.primary;
     return SizedBox(
       width: largura,
       child: Column(
@@ -84,12 +84,7 @@ class CartaoCapa extends StatelessWidget {
                       left: 0,
                       right: 0,
                       bottom: 0,
-                      child: LinearProgressIndicator(
-                        value: progresso,
-                        minHeight: 4,
-                        color: destaque,
-                        backgroundColor: Colors.black54,
-                      ),
+                      child: VnPbar(valor: progresso!),
                     ),
                 ],
               ),
@@ -274,7 +269,6 @@ class SeletorCategorias extends ConsumerWidget {
           return Padding(
             padding: const EdgeInsets.symmetric(vertical: 3),
             child: FocusCard(
-              escala: 1.02,
               raio: 10,
               autofocus: sel,
               selecionado: sel,

@@ -293,7 +293,7 @@ class InicioView extends StatelessWidget {
     padding: EdgeInsets.fromLTRB(tv ? VnEsp.lateralTv : VnEsp.lateralCel, 0, tv ? VnEsp.lateralTv : VnEsp.lateralCel, 10),
     child: Row(
       children: [
-        const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+        const VnGiro(tamanho: 14, espessura: 2),
         const SizedBox(width: 10),
         Expanded(child: Text(sincronizando!, style: VnTipo.sora(12.5, cor: VnCor.mu))),
       ],
