@@ -64,8 +64,13 @@ flutter pub get
 dart run build_runner build --delete-conflicting-outputs   # gera o código do drift
 flutter run --dart-define-from-file=env.json
 
-# APKs de release (armeabi-v7a para TV Box barata, arm64-v8a para aparelhos novos)
-flutter build apk --release --split-per-abi --dart-define-from-file=env.json
+```
+
+Release: só pelo script, que gera o APK universal assinado em `dist/vnexustv-<versão>-universal.apk`
+e mostra versão, build, tamanho e sha256 para o painel:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tool\gerar_apk.ps1
 ```
 
 Sem `env.json`, a versão **debug** abre em "modo desenvolvedor" (sem login),
