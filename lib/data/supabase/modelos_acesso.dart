@@ -40,7 +40,12 @@ class AppConfig {
     this.whatsappSuporte = AppConst.whatsappPadrao,
     this.diasAvisoVencimento = 3,
     this.horasOffline = 48,
+    this.mensagemAguardando = mensagemAguardandoPadrao,
+    this.novosCadastros = true,
   });
+
+  /// Texto da tela "Aguardando liberação" quando o painel não definiu outro.
+  static const mensagemAguardandoPadrao = 'Seu cadastro foi enviado! Aguarde a liberação do administrador.';
 
   final bool manutencao;
   final String mensagemManutencao;
@@ -48,6 +53,12 @@ class AppConfig {
   final String whatsappSuporte;
   final int diasAvisoVencimento;
   final int horasOffline;
+
+  /// `config_app.mensagem_aguardando` (o admin edita no painel).
+  final String mensagemAguardando;
+
+  /// `config_app.novos_cadastros`: `false` esconde "Criar conta".
+  final bool novosCadastros;
 
   factory AppConfig.fromMap(Map<String, dynamic>? m) {
     if (m == null) return const AppConfig();
@@ -58,6 +69,9 @@ class AppConfig {
       whatsappSuporte: _str(m['whatsapp_suporte']) ?? AppConst.whatsappPadrao,
       diasAvisoVencimento: _int(m['dias_aviso_vencimento'], 3),
       horasOffline: _int(m['horas_offline'], 48).clamp(1, 24 * 30),
+      mensagemAguardando: _str(m['mensagem_aguardando']) ?? mensagemAguardandoPadrao,
+      // Só `'false'` desliga (padrão do banco: ligado).
+      novosCadastros: m['novos_cadastros']?.toString().trim().toLowerCase() != 'false',
     );
   }
 
@@ -68,6 +82,8 @@ class AppConfig {
     'whatsapp_suporte': whatsappSuporte,
     'dias_aviso_vencimento': '$diasAvisoVencimento',
     'horas_offline': '$horasOffline',
+    'mensagem_aguardando': mensagemAguardando,
+    'novos_cadastros': novosCadastros.toString(),
   };
 }
 

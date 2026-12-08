@@ -22,6 +22,7 @@ import '../../data/iptv/modelos.dart';
 import '../../data/local/catalogo_repository.dart';
 import '../../data/local/preferencias_vod.dart';
 import '../../data/local/preferences.dart';
+import '../../data/supabase/presenca_controller.dart';
 import '../../router/rotas.dart';
 import '../listas/listas_controller.dart';
 import 'item_reproducao.dart';
@@ -37,6 +38,10 @@ class PlayerScreen extends ConsumerStatefulWidget {
 }
 
 class _PlayerScreenState extends ConsumerState<PlayerScreen> {
+  /// "Assistindo agora" no painel. Só o player em tela cheia conta (a prévia não).
+  late final PresencaController _presenca;
+  bool _viuPrimeiroQuadro = false;
+
   static const _maxTentativas = 5;
 
   late final Player _player;
@@ -146,6 +151,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   void initState() {
     super.initState();
     _isTv = ref.read(isTvProvider);
+    _presenca = ref.read(presencaProvider.notifier);
     _repo = ref.read(catalogoRepositoryProvider);
     _pv = ref.read(preferenciasVodProvider(widget.pedido.listaId));
     final cfg = ref.read(settingsProvider);
@@ -210,7 +216,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   void _ouvir() {
     final s = _player.stream;
     _subs.addAll([
-      s.playing.listen((v) => setState(() => _tocando = v)),
+      s.playing.listen((v) {
+        setState(() => _tocando = v);
+        if (_viuPrimeiroQuadro) v ? _presenca.tocando() : _presenca.pausado();
+      }),
       s.position.listen((v) {
         if (v != _ultimaPosicao) {
           _ultimaPosicao = v;
@@ -222,6 +231,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         }
         if (mounted && (_controles || !_item.aoVivo)) setState(() => _posicao = v);
         if (_carregandoTitulo && v > Duration.zero && mounted) setState(() => _carregandoTitulo = false);
+        if (!_viuPrimeiroQuadro && v > Duration.zero) {
+          _viuPrimeiroQuadro = true;
+          _presenca.tocando();
+        }
         if (!_item.aoVivo) _marcos(v);
       }),
       s.duration.listen((v) => setState(() => _duracao = v)),
@@ -1205,6 +1218,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   @override
   void dispose() {
     _salvarProgresso();
+    _presenca.parou();
     for (final s in _subs) {
       s.cancel();
     }

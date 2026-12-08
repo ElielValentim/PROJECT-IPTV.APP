@@ -422,7 +422,11 @@ class VnToast {
   static void mostrar(BuildContext context, String texto) {
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
     if (overlay == null) return;
-    final tv = VnModo.ehTv(context);
+    mostrarEm(overlay, texto, tv: VnModo.ehTv(context));
+  }
+
+  /// Mesmo aviso, direto num [overlay] (avisos que não nascem de uma tela).
+  static void mostrarEm(OverlayState overlay, String texto, {required bool tv}) {
     final handle = _handle;
     if (handle != null && _atual != null) {
       // Igual ao protótipo: troca o texto e reinicia o tempo, sem nova entrada.

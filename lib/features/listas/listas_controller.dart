@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
+import '../../core/aviso_global.dart';
 import '../../core/constants.dart';
 import '../../core/device/device_profile.dart';
 import '../../core/errors.dart';
@@ -62,6 +63,7 @@ class ListasController extends Notifier<EstadoListas> {
   EstadoListas build() {
     _sub = ref.read(eventosTempoRealProvider).stream.listen((tabela) {
       if (tabela == 'listas') recarregarAdmin();
+      if (tabela == eventoContaRemovida) limparDaConta();
     });
     ref.onDispose(() => _sub?.cancel());
     // Quando o acesso for liberado (login), busca as listas do admin.
@@ -134,11 +136,42 @@ class ListasController extends Notifier<EstadoListas> {
         final antes = antigas[ativa.id];
         if (antes != null && !antes.mesmaFonte(ativa)) {
           ref.read(syncProvider.notifier).sincronizar(ativa, forcar: true);
+        } else if (antes != null && listaAtualizadaPeloPainel(antes, ativa)) {
+          // "Atualizar" no painel (`listas.atualizado_em`): baixa de novo em
+          // segundo plano, sem tirar a pessoa da tela nem parar o player.
+          unawaited(_atualizarEmSegundoPlano(ativa));
         }
       }
     } catch (_) {
       // Sem internet: segue com a cópia local.
     }
+  }
+
+  Future<void> _atualizarEmSegundoPlano(ListaConfig lista) async {
+    final sync = ref.read(syncProvider.notifier);
+    await sync.sincronizar(lista, forcar: true);
+    final s = ref.read(syncProvider);
+    if (!s.rodando && s.erro == null && s.listaId == lista.id) ref.avisar('Lista atualizada');
+  }
+
+  /// A conta foi recusada/excluída: apaga as listas e o catálogo dela deste aparelho.
+  Future<void> limparDaConta() async {
+    final todas = state.listas;
+    final repo = ref.read(catalogoRepositoryProvider);
+    for (final l in todas) {
+      try {
+        await repo.apagarLista(l.id);
+      } catch (_) {}
+      if (l.caminhoArquivo != null) {
+        try {
+          await File(l.caminhoArquivo!).delete();
+        } catch (_) {}
+      }
+    }
+    await _store.salvarListasDoAdmin(const []);
+    await _store.salvarListasDoUsuario(const []);
+    await ref.read(sharedPrefsProvider).remove(_chaveAtiva);
+    state = const EstadoListas(carregado: true);
   }
 
   Future<void> definirAtiva(String id) async {
@@ -240,6 +273,14 @@ class ListasController extends Notifier<EstadoListas> {
 }
 
 final listasProvider = NotifierProvider<ListasController, EstadoListas>(ListasController.new);
+
+/// O painel pediu para atualizar a lista ("Atualizar" muda só `atualizado_em`)?
+/// Só compara quando as duas datas existem (evita baixar tudo de novo à toa).
+bool listaAtualizadaPeloPainel(ListaConfig antes, ListaConfig depois) {
+  final a = antes.atualizadoEm;
+  final d = depois.atualizadoEm;
+  return a != null && d != null && !a.isAtSameMomentAs(d);
+}
 
 final listaAtivaProvider = Provider<ListaConfig?>((ref) => ref.watch(listasProvider).ativa);
 

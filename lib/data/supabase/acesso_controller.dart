@@ -14,6 +14,10 @@ import 'auth_repository.dart';
 import 'modelos_acesso.dart';
 import 'regras_acesso.dart';
 
+/// Evento publicado em [eventosTempoRealProvider] quando a conta deixou de
+/// existir (recusada ou excluída no painel). Listas e presença limpam o que é dela.
+const eventoContaRemovida = 'conta_removida';
+
 /// Eventos de tempo real (nome da tabela que mudou). Outros módulos escutam
 /// para recarregar a lista do admin, os avisos etc.
 final eventosTempoRealProvider = Provider<StreamController<String>>((ref) {
@@ -32,6 +36,8 @@ class AcessoController extends Notifier<EstadoAcesso>
   Future<void>? _rodando;
   RealtimeChannel? _canal;
   String? _canalUid;
+  RealtimeChannel? _canalConfig;
+  bool _removendoConta = false;
   Timer? _debounce;
   Timer? _periodico;
   StreamSubscription<AuthState>? _authSub;
@@ -61,6 +67,7 @@ class AcessoController extends Notifier<EstadoAcesso>
       _debounce?.cancel();
       _authSub?.cancel();
       _pararTempoReal();
+      _pararConfigSemSessao();
     });
     Future.microtask(verificar);
     return EstadoAcesso.carregando;
@@ -93,16 +100,8 @@ class AcessoController extends Notifier<EstadoAcesso>
     final sessao = sb.auth.currentSession;
     if (sessao == null) {
       _pararTempoReal();
-      var cfg = state.config;
-      try {
-        final linhas = await sb
-            .from('config_app')
-            .select('chave, valor')
-            .timeout(_timeout);
-        cfg = AppConfig.fromMap({
-          for (final l in linhas) l['chave'] as String: l['valor'],
-        });
-      } catch (_) {}
+      final cfg = await _lerConfig(sb) ?? state.config;
+      _iniciarConfigSemSessao(sb);
       DecisaoAcesso d = DecisaoAcesso.semSessao;
       if (cfg.manutencao) {
         d = DecisaoAcesso.manutencao;
@@ -117,6 +116,7 @@ class AcessoController extends Notifier<EstadoAcesso>
       return;
     }
 
+    _pararConfigSemSessao();
     try {
       final deviceId = await ref.read(deviceIdProvider.future);
       await _registrarAparelho(sb, sessao.user.id, deviceId, perfil);
@@ -124,6 +124,11 @@ class AcessoController extends Notifier<EstadoAcesso>
           .rpc('verificar_acesso', params: {'p_device_id': deviceId})
           .timeout(_timeout);
       final info = InfoAcesso.fromMap(Map<String, dynamic>.from(r as Map));
+      if (info.autenticado && !info.perfilEncontrado) {
+        // Conta recusada ou excluída no painel: vence qualquer cache offline.
+        await contaRemovida();
+        return;
+      }
       await _salvarCache(
         CacheAcesso(info: info, verificadoEmLocal: DateTime.now().toUtc()),
       );
@@ -133,13 +138,9 @@ class AcessoController extends Notifier<EstadoAcesso>
       if (_ehErroDeRede(e)) {
         _usarCache(perfil.versaoApp);
       } else {
-        // Sessão inválida/expirada sem renovação: volta para o login.
-        await ref.read(authRepositoryProvider).sair();
-        await _limparCache();
-        state = EstadoAcesso(
-          decisao: DecisaoAcesso.semSessao,
-          config: state.config,
-        );
+        // Sessão inválida/expirada: volta para o login. Se o servidor disse que
+        // o usuário não existe mais (conta excluída), limpa também os dados dele.
+        await contaRemovida(limparDados: usuarioInexistente(e));
       }
     } catch (e) {
       debugPrint('Falha ao verificar acesso: ${e.runtimeType}');
@@ -153,6 +154,17 @@ class AcessoController extends Notifier<EstadoAcesso>
       agoraLocal: DateTime.now(),
       versaoApp: versao,
     );
+  }
+
+  /// O Supabase Auth respondeu que o usuário do token não existe mais.
+  @visibleForTesting
+  static bool usuarioInexistente(AuthException e) {
+    final c = (e.code ?? '').toLowerCase();
+    final m = e.message.toLowerCase();
+    return c == 'user_not_found' ||
+        m.contains('user not found') ||
+        m.contains('user from sub claim') ||
+        m.contains('does not exist');
   }
 
   bool _ehErroDeRede(Object e) {
@@ -231,7 +243,14 @@ class AcessoController extends Notifier<EstadoAcesso>
           column: 'id',
           value: uid,
         ),
-        callback: (_) => aoMudar('perfis'),
+        callback: (p) {
+          if (p.eventType == PostgresChangeEvent.delete) {
+            // O próprio perfil foi apagado (recusado ou excluído no painel).
+            unawaited(contaRemovida());
+            return;
+          }
+          aoMudar('perfis');
+        },
       )
       ..onPostgresChanges(
         event: PostgresChangeEvent.all,
@@ -267,6 +286,93 @@ class AcessoController extends Notifier<EstadoAcesso>
         callback: (_) => aoMudar('config_app'),
       )
       ..subscribe();
+  }
+
+  /// Lê `config_app` (permitido sem login pelo RLS `config_ler_publico`).
+  Future<AppConfig?> _lerConfig(SupabaseClient sb) async {
+    try {
+      final linhas = await sb.from('config_app').select('chave, valor').timeout(_timeout);
+      return AppConfig.fromMap({for (final l in linhas) l['chave'] as String: l['valor']});
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Relê `config_app` (ex.: ao abrir a tela de login) sem refazer a verificação.
+  Future<void> atualizarConfig() async {
+    final sb = _sb;
+    if (sb == null) return;
+    final cfg = await _lerConfig(sb);
+    if (cfg == null) return;
+    state = EstadoAcesso(
+      decisao: state.decisao,
+      info: state.info,
+      config: cfg,
+      offline: state.offline,
+      avisoVencimento: state.avisoVencimento,
+      emTolerancia: state.emTolerancia,
+      diasParaVencer: state.diasParaVencer,
+      modoDesenvolvedor: state.modoDesenvolvedor,
+    );
+  }
+
+  /// Sem sessão (login/cadastro): escuta só `config_app`, para "Criar conta"
+  /// sumir/voltar na hora quando o admin muda "Novos cadastros".
+  void _iniciarConfigSemSessao(SupabaseClient sb) {
+    if (_canalConfig != null) return;
+    try {
+      _canalConfig = sb.channel('config-publico')
+        ..onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'config_app',
+          callback: (_) {
+            _debounce?.cancel();
+            _debounce = Timer(const Duration(milliseconds: 700), verificar);
+          },
+        )
+        ..subscribe();
+    } catch (_) {
+      _canalConfig = null;
+    }
+  }
+
+  void _pararConfigSemSessao() {
+    final c = _canalConfig;
+    _canalConfig = null;
+    if (c != null) {
+      try {
+        _sb?.removeChannel(c);
+      } catch (_) {}
+    }
+  }
+
+  /// A conta deixou de existir (recusada/excluída no painel, ou token de um
+  /// usuário apagado): avisa listas e presença, apaga a sessão local e o cache
+  /// de acesso e volta ao login, sem tela de erro e sem esperar a rede.
+  Future<void> contaRemovida({bool limparDados = true}) async {
+    if (_removendoConta) return;
+    _removendoConta = true;
+    try {
+      _pararTempoReal();
+      final eventos = ref.read(eventosTempoRealProvider);
+      if (limparDados && !eventos.isClosed) eventos.add(eventoContaRemovida);
+      await _limparCache();
+      await ref.read(authRepositoryProvider).sair();
+      state = EstadoAcesso(decisao: DecisaoAcesso.semSessao, config: state.config);
+    } finally {
+      _removendoConta = false;
+    }
+  }
+
+  /// Hora estimada do servidor (decisão #13): `servidor_agora` da última
+  /// verificação + o tempo decorrido desde então. Nunca só o relógio do aparelho.
+  DateTime horaServidorEstimada() {
+    final c = _lerCache();
+    if (c == null) return DateTime.now().toUtc();
+    final decorrido = DateTime.now().toUtc().difference(c.verificadoEmLocal.toUtc());
+    if (decorrido.isNegative) return c.info.servidorAgora;
+    return c.info.servidorAgora.add(decorrido);
   }
 
   void _pararTempoReal() {

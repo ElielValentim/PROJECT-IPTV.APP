@@ -53,14 +53,12 @@ class AguardandoScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final usuario = ref.watch(acessoProvider.select((a) => a.info?.usuario));
+    // Texto definido no painel (`config_app.mensagem_aguardando`, tempo real).
+    final texto = ref.watch(acessoProvider.select((a) => a.config.mensagemAguardando));
     return LayoutAcesso(
       icone: Icons.hourglass_top_rounded,
       titulo: 'Cadastro enviado!',
-      mensagem:
-          'Agora o administrador precisa liberar o seu acesso. Assim que ele '
-          'aprovar, esta tela se atualiza sozinha.\n\n'
-          'Para agilizar, chame o suporte no WhatsApp e informe o seu usuário'
-          '${usuario == null ? '' : ': $usuario'}.',
+      mensagem: usuario == null ? texto : '$texto\n\nSeu usuário: $usuario',
       mensagemWhatsapp: usuario == null
           ? 'Olá! Acabei de criar minha conta no VNEXUS TV.'
           : 'Olá! Acabei de criar minha conta no VNEXUS TV. Meu usuário é $usuario.',

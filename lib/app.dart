@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'core/aviso_global.dart';
 import 'core/device/device_profile.dart';
 import 'core/theme/app_theme.dart';
 import 'core/tv/garantir_foco.dart';
@@ -55,14 +58,51 @@ class VnexusApp extends ConsumerWidget {
           data: mq.copyWith(textScaler: escala),
           child: VnModo(
             tv: isTv,
-            child: GarantirFocoTv(
-              ativo: isTv,
-              mudancas: router.routerDelegate,
-              child: child ?? const SizedBox.shrink(),
+            child: _AvisosGlobais(
+              overlay: () => router.routerDelegate.navigatorKey.currentState?.overlay,
+              tv: isTv,
+              child: GarantirFocoTv(
+                ativo: isTv,
+                mudancas: router.routerDelegate,
+                child: child ?? const SizedBox.shrink(),
+              ),
             ),
           ),
         );
       },
     );
   }
+}
+
+/// Mostra com o `VnToast` os avisos de [avisoGlobalProvider].
+class _AvisosGlobais extends ConsumerStatefulWidget {
+  const _AvisosGlobais({required this.overlay, required this.tv, required this.child});
+  final OverlayState? Function() overlay;
+  final bool tv;
+  final Widget child;
+
+  @override
+  ConsumerState<_AvisosGlobais> createState() => _AvisosGlobaisState();
+}
+
+class _AvisosGlobaisState extends ConsumerState<_AvisosGlobais> {
+  StreamSubscription<String>? _sub;
+
+  @override
+  void initState() {
+    super.initState();
+    _sub = ref.read(avisoGlobalProvider).stream.listen((texto) {
+      final o = widget.overlay();
+      if (o != null && o.mounted) VnToast.mostrarEm(o, texto, tv: widget.tv);
+    });
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

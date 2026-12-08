@@ -15,6 +15,9 @@ final supabaseProvider = Provider<SupabaseClient?>((ref) {
   }
 });
 
+/// Texto exato quando o admin desligou "Novos cadastros" no painel.
+const msgCadastrosDesativados = 'Novos cadastros estão desativados no momento.';
+
 /// Regras do nome de usuário: minúsculas, letras/números/ponto/sublinhado, 3 a 24.
 final regexUsuario = RegExp(r'^[a-z0-9._]{3,24}$');
 
@@ -59,6 +62,8 @@ class AuthRepository {
     required String senha,
   }) async {
     final u = usuario.trim().toLowerCase();
+    // "Novos cadastros" desligado: avisa antes de tentar (o banco recusaria).
+    if (await novosCadastrosLigados() == false) throw const AppException(msgCadastrosDesativados);
     try {
       final r = await _c.auth.signUp(
         email: emailInterno(u),
@@ -82,11 +87,37 @@ class AuthRepository {
       }
       return true;
     } on AuthException catch (e) {
+      // O trigger do banco recusa com P0001, mas o Auth só devolve
+      // "Database error saving new user": confere a chave para dar o motivo certo.
+      if (e.message.toLowerCase().contains('database error saving new user') ||
+          e.message.contains(msgCadastrosDesativados)) {
+        if (await novosCadastrosLigados() == false || e.message.contains(msgCadastrosDesativados)) {
+          throw const AppException(msgCadastrosDesativados);
+        }
+      }
       throw AppException(_traduzirAuth(e));
     } on AppException {
       rethrow;
     } catch (e) {
       throw AppException(mensagemAmigavel(e));
+    }
+  }
+
+  /// `config_app.novos_cadastros` (legível sem login). `null` se não deu para ler.
+  Future<bool?> novosCadastrosLigados() async {
+    final c = _sb;
+    if (c == null) return null;
+    try {
+      final r = await c
+          .from('config_app')
+          .select('valor')
+          .eq('chave', 'novos_cadastros')
+          .maybeSingle()
+          .timeout(const Duration(seconds: 8));
+      if (r == null) return true;
+      return r['valor']?.toString().trim().toLowerCase() != 'false';
+    } catch (_) {
+      return null;
     }
   }
 

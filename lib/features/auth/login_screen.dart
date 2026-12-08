@@ -26,6 +26,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   String? _erro;
 
   @override
+  void initState() {
+    super.initState();
+    // "Novos cadastros" pode ter mudado no painel: relê `config_app`.
+    Future.microtask(() => ref.read(acessoProvider.notifier).atualizarConfig());
+  }
+
+  @override
   void dispose() {
     _usuario.dispose();
     _senha.dispose();
@@ -54,6 +61,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final cadastroLigado = ref.watch(acessoProvider.select((a) => a.config.novosCadastros));
     return LayoutAcesso(
       titulo: 'Entre com seu usuário VNEXUS.',
       mensagem: 'O acesso ao aplicativo é liberado pelo administrador. Use o usuário e a senha que você cadastrou.',
@@ -93,7 +101,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     child: VnGiro(tamanho: 22, espessura: 2.5),
                   )
                 : VnBotao(texto: 'Entrar', icone: null, primario: true, onTap: _entrar, sufixo: Icons.chevron_right_rounded),
-            VnBotao(texto: 'Criar conta', onTap: _enviando ? () {} : () => context.push(Rotas.cadastro)),
+            if (cadastroLigado)
+              VnBotao(texto: 'Criar conta', onTap: _enviando ? () {} : () => context.push(Rotas.cadastro)),
           ],
         ),
         const SizedBox(height: 14),
