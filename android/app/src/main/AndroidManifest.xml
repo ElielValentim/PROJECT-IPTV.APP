@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Atualização do app pelo painel (abre o instalador do Android) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Um único APK para celular, Android TV, TV Box e Fire Stick -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
@@ -39,6 +41,16 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- Entrega o APK baixado ao instalador sem expor outros arquivos -->
+        <provider
+            android:name=".InstaladorFileProvider"
+            android:authorities="${applicationId}.instalador"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/instalador_caminhos" />
+        </provider>
     </application>
     <queries>
         <intent>

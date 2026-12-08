@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../data/atualizacao/atualizacao_controller.dart';
+import '../data/atualizacao/versao_publicada.dart';
 import '../data/iptv/modelos.dart';
 import '../data/local/listas_store.dart';
 import '../data/supabase/acesso_controller.dart';
@@ -52,10 +54,15 @@ final routerProvider = Provider<GoRouter>((ref) {
   ref.listen(nomeAparelhoDefinidoProvider, cutucar);
   ref.listen(listasProvider, cutucar);
   ref.listen(catalogoProntoProvider, cutucar);
+  ref.listen(atualizacaoProvider.select((a) => a.tipo), cutucar);
   ref.onDispose(aviso.dispose);
 
   String? redirecionar(BuildContext context, GoRouterState state) {
     final local = state.uri.path;
+    // Versão publicada no painel abaixo da mínima: bloqueia tudo até atualizar.
+    if (ref.read(atualizacaoProvider).tipo == TipoAtualizacao.obrigatoria) {
+      return local == Rotas.atualizacao ? null : Rotas.atualizacao;
+    }
     final acesso = ref.read(acessoProvider);
     final destino = rotaDaDecisao(acesso.decisao);
 

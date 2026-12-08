@@ -1,0 +1,129 @@
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+
+import '../supabase/regras_acesso.dart';
+
+/// Endereço público do painel (sem login, sem chave).
+const urlVersoes = 'https://admintv.vnexustec.com.br/api/publico/versoes';
+
+/// Uma forma de instalar (`formas[]` da API).
+class FormaInstalacao {
+  const FormaInstalacao({required this.tipo, this.rotulo, this.url, this.tutorial, this.principal = false});
+
+  final String tipo;
+  final String? rotulo;
+  final String? url;
+  final String? tutorial;
+  final bool principal;
+
+  factory FormaInstalacao.fromMap(Map<String, dynamic> m) => FormaInstalacao(
+    tipo: m['tipo']?.toString() ?? '',
+    rotulo: _txt(m['rotulo']),
+    url: _txt(m['url']),
+    tutorial: _txt(m['tutorial']),
+    principal: m['principal'] == true,
+  );
+}
+
+/// Resposta de `GET /api/publico/versoes/{plataforma}` (O-QUE-O-APP-PRECISA-LER §5).
+class VersaoPublicada {
+  const VersaoPublicada({
+    required this.disponivel,
+    this.formaPrincipal,
+    this.versao,
+    this.codigoBuild,
+    this.notas,
+    this.obrigatoria = false,
+    this.versaoMinima,
+    this.tamanho,
+    this.sha256,
+    this.link,
+    this.formas = const [],
+  });
+
+  final bool disponivel;
+  final String? formaPrincipal;
+  final String? versao;
+  final int? codigoBuild;
+  final String? notas;
+  final bool obrigatoria;
+  final String? versaoMinima;
+  final int? tamanho;
+  final String? sha256;
+
+  /// `/baixar/{plataforma}`: fixo, sempre leva à versão publicada. O endereço
+  /// final para onde ele redireciona expira em 1 h e nunca é guardado.
+  final String? link;
+  final List<FormaInstalacao> formas;
+
+  bool get porArquivo => (formaPrincipal ?? 'arquivo') == 'arquivo';
+
+  factory VersaoPublicada.fromMap(Map<String, dynamic> m) {
+    final formas = m['formas'];
+    return VersaoPublicada(
+      disponivel: m['disponivel'] == true,
+      formaPrincipal: _txt(m['forma_principal']),
+      versao: _txt(m['versao']),
+      codigoBuild: _int(m['codigo_build']),
+      notas: _txt(m['notas']),
+      obrigatoria: m['obrigatoria'] == true,
+      versaoMinima: _txt(m['versao_minima']),
+      tamanho: _int(m['tamanho']),
+      sha256: _txt(m['sha256'])?.toLowerCase(),
+      link: _txt(m['link']),
+      formas: formas is List
+          ? formas.whereType<Map>().map((e) => FormaInstalacao.fromMap(Map<String, dynamic>.from(e))).toList()
+          : const [],
+    );
+  }
+}
+
+String? _txt(Object? v) {
+  final s = v?.toString().trim();
+  return (s == null || s.isEmpty) ? null : s;
+}
+
+int? _int(Object? v) => v is int ? v : (v is num ? v.toInt() : int.tryParse(v?.toString() ?? ''));
+
+enum TipoAtualizacao { nada, disponivel, obrigatoria }
+
+/// Decide o que mostrar (lógica pura, coberta por testes).
+/// - `disponivel = false` ou sem resposta → nada;
+/// - `versao_minima` maior que a instalada (por partes: 1.10.0 > 1.9.0) → obrigatória;
+/// - `codigo_build` maior que o instalado → disponível, salvo se a pessoa já
+///   dispensou este mesmo build ("Agora não").
+TipoAtualizacao decidirAtualizacao({
+  required VersaoPublicada? publicada,
+  required int buildInstalado,
+  required String versaoInstalada,
+  int? buildDispensado,
+}) {
+  final v = publicada;
+  if (v == null || !v.disponivel) return TipoAtualizacao.nada;
+  final minima = v.versaoMinima;
+  if (minima != null && RegrasAcesso.compararVersoes(versaoInstalada, minima) < 0) {
+    return TipoAtualizacao.obrigatoria;
+  }
+  final build = v.codigoBuild;
+  if (build == null || build <= buildInstalado) return TipoAtualizacao.nada;
+  if (buildDispensado != null && buildDispensado >= build) return TipoAtualizacao.nada;
+  return TipoAtualizacao.disponivel;
+}
+
+/// Plataforma da API: Fire TV → `firetv`; os demais Android → `android`.
+String plataformaDaApi(String plataformaAparelho) => plataformaAparelho == 'fire_tv' ? 'firetv' : 'android';
+
+/// Confere o APK baixado: tamanho e sha256 da resposta (quando vierem).
+Future<bool> arquivoConfere(File arquivo, {int? tamanho, String? sha256}) async {
+  if (!await arquivo.exists()) return false;
+  if (tamanho != null && await arquivo.length() != tamanho) return false;
+  if (sha256 != null) {
+    final digest = await arquivo.openRead().transform(_sha256).first;
+    if (digest.toString().toLowerCase() != sha256.toLowerCase()) return false;
+  }
+  return true;
+}
+
+/// `crypto.sha256` como transformador de fluxo (não carrega o APK inteiro na memória).
+final _sha256 = sha256;

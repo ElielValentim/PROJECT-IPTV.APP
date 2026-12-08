@@ -8,9 +8,11 @@ import '../../core/tv/tv_text_field.dart';
 import '../../core/widgets/vn/vn.dart';
 import '../../data/local/armazenamento_seguro.dart';
 import '../../data/local/preferences.dart';
+import '../../data/atualizacao/atualizacao_controller.dart';
 import '../../data/supabase/acesso_controller.dart';
 import '../../data/supabase/auth_repository.dart';
 import '../../data/supabase/modelos_acesso.dart';
+import '../atualizacao/telas_atualizacao.dart';
 import 'layout_acesso.dart';
 
 /// Botões comuns: "Verificar agora" e "Sair".
@@ -146,16 +148,29 @@ class AtualizacaoScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final minima = ref.watch(acessoProvider.select((a) => a.config.versaoMinima));
     final atual = ref.watch(deviceProfileProvider).versaoApp;
-    return LayoutAcesso(
-      icone: Icons.system_update_rounded,
-      titulo: 'Atualização obrigatória',
-      mensagem:
-          'Esta versão do VNEXUS TV ($atual) não é mais suportada. Instale a '
-          'versão $minima ou mais nova. Peça o link de atualização no WhatsApp.',
-      mensagemWhatsapp: 'Olá! Preciso do link para atualizar o VNEXUS TV.',
-      filhos: const [
-        _AcoesAcesso(rotuloVerificar: 'Verificar de novo', mostrarSair: false),
-      ],
+    // Versão publicada no painel (API pública): baixa e instala daqui mesmo.
+    final publicada = ref.watch(atualizacaoProvider.select((e) => e.publicada));
+    final podeBaixar = publicada != null && publicada.disponivel && (publicada.link != null || publicada.formas.isNotEmpty);
+    final nova = publicada?.versao ?? minima;
+    return PopScope(
+      // Bloqueia o app: o Voltar não sai daqui.
+      canPop: false,
+      child: LayoutAcesso(
+        icone: Icons.system_update_rounded,
+        titulo: 'Atualização obrigatória',
+        mensagem: podeBaixar
+            ? 'Para continuar usando o VNEXUS TV, instale a versão $nova.'
+                  '${publicada.notas == null ? '' : '\n\n${publicada.notas}'}'
+            : 'Esta versão do VNEXUS TV ($atual) não é mais suportada. Instale a '
+                  'versão $minima ou mais nova. Peça o link de atualização no WhatsApp.',
+        mensagemWhatsapp: 'Olá! Preciso atualizar o VNEXUS TV.',
+        filhos: [
+          if (podeBaixar)
+            const PainelBaixarAtualizacao()
+          else
+            const _AcoesAcesso(rotuloVerificar: 'Verificar de novo', mostrarSair: false),
+        ],
+      ),
     );
   }
 }
