@@ -106,6 +106,8 @@ Future<void> _quadros(
   Future<void> Function()? gatilho,
   Finder? recorte,
   Finder? medir,
+  Finder? regiao,
+  double pad = 0,
 }) async {
   if (medir != null) _alvoValores = medir;
   if (gatilho != null) await gatilho();
@@ -114,13 +116,22 @@ Future<void> _quadros(
   final alvo = recorte ?? find.byKey(_kQuadro);
   for (var k = 0; k <= 10; k++) {
     if (k > 0) await t.pump(dur ~/ 10);
-    valores.add({'k': k, 'ms': dur.inMilliseconds * k ~/ 10, ..._valores(t)});
+    valores.add({'k': k, 'ms': dur.inMilliseconds * k ~/ 10, ..._valores(t), if (regiao != null) 'regiao': _regiao(t, regiao, pad)});
     await expectLater(alvo, matchesGoldenFile('$_saida/$item/${k.toString().padLeft(2, '0')}.png'));
   }
   final f = File('docs/comparacao/animacoes/quadros/app/$item/valores.json');
   f.parent.createSync(recursive: true);
   f.writeAsStringSync(const JsonEncoder.withIndent(' ').convert({'item': item, 'dur': dur.inMilliseconds, 'valores': valores}));
   _alvoValores = null;
+}
+
+/// Mesma região do `clip` do protótipo (retângulo do alvo + [pad]), em px do quadro.
+/// O `montar_gifs.py` recorta o quadro do app nela antes de comparar.
+List<double> _regiao(WidgetTester t, Finder f, double pad) {
+  final raiz = _kQuadro.currentContext!.findRenderObject()!;
+  final r = t.renderObject<RenderBox>(f.first);
+  final ret = MatrixUtils.transformRect(r.getTransformTo(raiz), Offset.zero & r.size).inflate(pad);
+  return [for (final v in [ret.left < 0 ? 0.0 : ret.left, ret.top < 0 ? 0.0 : ret.top, ret.width, ret.height]) double.parse(v.toStringAsFixed(1))];
 }
 
 FocusNode _noDe(WidgetTester t, Finder f) =>
@@ -148,7 +159,7 @@ void main() {
     await t.pumpWidget(_app(
       Padding(
         padding: const EdgeInsets.all(40),
-        child: VnPosterCard(key: _kAlvo, titulo: 'Órbita Silenciosa', capa: null, rotulo: 'FILME', tv: true, largura: 150, onTap: () {}),
+        child: VnPosterCard(key: _kAlvo, titulo: 'Órbita Silenciosa', capa: null, rotulo: 'FILME', tv: true, largura: 150, favorito: true, onFavoritar: () {}, onTap: () {}),
       ),
       tv: true,
     ));
@@ -255,7 +266,7 @@ void main() {
       ),
       tv: true,
     ));
-    await _quadros(t, 'chave-tg', VnAnim.chave, gatilho: () async => v.value = false);
+    await _quadros(t, 'chave-tg', VnAnim.chave, regiao: find.byType(AnimatedContainer), pad: 10, gatilho: () async => v.value = false);
   });
 
   testWidgets('dica-menu', (t) async {
@@ -345,7 +356,7 @@ void main() {
       tv: true,
       fundo: Colors.black,
     ));
-    await _quadros(t, 'wipe-contagem', const Duration(seconds: 10));
+    await _quadros(t, 'wipe-contagem', const Duration(seconds: 10), regiao: find.ancestor(of: find.byType(FractionallySizedBox), matching: find.byType(ClipRRect)), pad: 10);
   });
 
   testWidgets('destaque-tv', (t) async {

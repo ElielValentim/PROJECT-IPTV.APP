@@ -38,12 +38,14 @@ class VnSplash extends StatelessWidget {
   Widget build(BuildContext context) {
     return DecoratedBox(
       // `background:radial-gradient(60% 60% at 50% 45%,#2a0f3d,#08070f 70%)`
+      // "60% 60%" é uma elipse (60% da largura × 60% da altura), não um círculo.
       decoration: const BoxDecoration(
         gradient: RadialGradient(
           center: Alignment(0, -.1),
           radius: .6,
           colors: [Color(0xFF2A0F3D), Color(0xFF08070F)],
           stops: [0, .7],
+          transform: _Elipse(Alignment(0, -.1)),
         ),
       ),
       child: LayoutBuilder(
@@ -73,6 +75,23 @@ class VnSplash extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// Estica o `RadialGradient` (raio medido no lado menor) para a elipse do CSS,
+/// com raios proporcionais à largura e à altura da caixa.
+class _Elipse extends GradientTransform {
+  const _Elipse(this.centro);
+  final Alignment centro;
+
+  @override
+  Matrix4 transform(Rect bounds, {TextDirection? textDirection}) {
+    final menor = bounds.shortestSide;
+    if (menor <= 0) return Matrix4.identity();
+    final c = centro.withinRect(bounds);
+    return Matrix4.translationValues(c.dx, c.dy, 0)
+      ..multiply(Matrix4.diagonal3Values(bounds.width / menor, bounds.height / menor, 1))
+      ..multiply(Matrix4.translationValues(-c.dx, -c.dy, 0));
   }
 }
 
@@ -117,15 +136,28 @@ class _LogoPopState extends State<_LogoPop> with SingleTickerProviderStateMixin 
         child: logo,
         builder: (_, f) {
           final p = vnPop(_c.value);
-          Widget w = DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(30),
-              boxShadow: [
-                // drop-shadow(0 0 40px rgba(255,61,200,.35))
-                BoxShadow(color: const Color(0xFFFF3DC8).withValues(alpha: .35 * p.brilho), blurRadius: 40),
-              ],
-            ),
+          // drop-shadow(0 0 40px rgba(255,61,200,.35)): segue o contorno do
+          // desenho (canal alfa do PNG), sem caixa. Cópia do logo pintada de
+          // rosa e desfocada atrás do original. No `drop-shadow()` o 40px já é
+          // o desvio-padrão (sigma 40), diferente do `box-shadow` (medido no Chrome).
+          final brilho = ColorFiltered(
+            colorFilter: ColorFilter.mode(const Color(0xFFFF3DC8).withValues(alpha: .35), BlendMode.srcIn),
             child: f,
+          );
+          Widget w = Stack(
+            // O brilho passa da caixa do logo, como no navegador.
+            clipBehavior: Clip.none,
+            children: [
+              // "Reduzir animações": sem o brilho desfocado (nunca uma caixa).
+              if (p.brilho > 0 && !widget.reduzir)
+                Positioned.fill(
+                  child: ImageFiltered(
+                    imageFilter: ui.ImageFilter.blur(sigmaX: 40, sigmaY: 40, tileMode: TileMode.decal),
+                    child: brilho,
+                  ),
+                ),
+              f!,
+            ],
           );
           if (!widget.reduzir && p.desfoque > 0) {
             w = ImageFiltered(imageFilter: ui.ImageFilter.blur(sigmaX: p.desfoque, sigmaY: p.desfoque), child: w);

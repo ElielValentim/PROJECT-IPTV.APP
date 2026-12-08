@@ -57,6 +57,7 @@ class DetalheView extends StatelessWidget {
     this.diretor,
     this.similares = const [],
     this.onSimilar,
+    this.onFavoritarSimilar,
     this.progressoPrincipal,
     this.tv = false,
     this.onVoltar,
@@ -88,6 +89,7 @@ class DetalheView extends StatelessWidget {
   final String? diretor;
   final List<SimilarDetalhe> similares;
   final ValueChanged<SimilarDetalhe>? onSimilar;
+  final ValueChanged<SimilarDetalhe>? onFavoritarSimilar;
   final bool tv;
   final VoidCallback? onVoltar;
 
@@ -333,6 +335,8 @@ class DetalheView extends StatelessWidget {
                     rotulo: serie ? 'Série' : 'Filme',
                     tv: tv,
                     largura: tv ? VnTam.posterTv.width : VnTam.posterCel.width,
+                    favorito: similares[i].favorito,
+                    onFavoritar: onFavoritarSimilar == null ? null : () => onFavoritarSimilar!(similares[i]),
                     onTap: () => onSimilar?.call(similares[i]),
                   ),
                 ),

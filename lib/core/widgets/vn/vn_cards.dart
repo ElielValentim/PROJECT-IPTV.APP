@@ -42,8 +42,8 @@ class VnPosterCard extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             VnImagem(url: capa, nome: titulo, rotulo: rotulo, larguraCache: tv ? 300 : 240),
-            if (onFavoritar != null)
-              Positioned(
+            // `pcard`: o `.fav` aparece sempre (contorno branco ou cheio na cor de destaque).
+            Positioned(
                 top: 8,
                 right: 8,
                 child: GestureDetector(

@@ -19,7 +19,7 @@ import '../player/abrir_player.dart';
 import '../player/logica_vod.dart';
 
 class DadosFilme {
-  const DadosFilme(this.filme, this.detalhe, this.progresso, this.favorito, {this.similares = const []});
+  const DadosFilme(this.filme, this.detalhe, this.progresso, this.favorito, {this.similares = const [], this.favSimilares = const {}});
   final FilmeRow filme;
   final DetalheFilme? detalhe;
   final ProgressoRow? progresso;
@@ -27,6 +27,7 @@ class DadosFilme {
 
   /// Mesma categoria ("Mais como este").
   final List<FilmeRow> similares;
+  final Set<String> favSimilares;
 }
 
 final dadosFilmeProvider = FutureProvider.autoDispose.family<DadosFilme?, String>((ref, id) async {
@@ -47,6 +48,7 @@ final dadosFilmeProvider = FutureProvider.autoDispose.family<DadosFilme?, String
     await repo.progresso(lista.id, 'filme:$id'),
     await repo.ehFavorito(lista.id, 'filme', id),
     similares: (await repo.filmes(lista.id, categoriaId: f.categoriaId, limite: 10)).where((x) => x.extId != f.extId).take(8).toList(),
+    favSimilares: (await repo.favoritos(lista.id, 'filme')).toSet(),
   );
 });
 
@@ -128,8 +130,14 @@ class _Conteudo extends ConsumerWidget {
       elenco: [for (final n in (d?.elenco ?? '').split(',')) if (n.trim().isNotEmpty) n.trim()].take(12).toList(),
       diretor: d?.diretor,
       similares: [
-        for (final x in dados.similares) SimilarDetalhe(id: x.extId, titulo: x.nome, capa: x.capa),
+        for (final x in dados.similares) SimilarDetalhe(id: x.extId, titulo: x.nome, capa: x.capa, favorito: dados.favSimilares.contains(x.extId)),
       ],
+      onFavoritarSimilar: (x) async {
+        final lista = ref.read(listaAtivaProvider);
+        if (lista == null) return;
+        await ref.read(catalogoRepositoryProvider).alternarFavorito(lista.id, 'filme', x.id);
+        ref.invalidate(dadosFilmeProvider(f.extId));
+      },
       onSimilar: (x) => context.pushReplacement('${Rotas.filme}/${Uri.encodeComponent(x.id)}'),
       onVoltar: () => Navigator.of(context).maybePop(),
     );

@@ -34,6 +34,8 @@ class _BuscaScreenState extends ConsumerState<BuscaScreen> {
   Timer? _debounce;
   ResultadoBusca? _resultado;
   bool _buscando = false;
+  Set<String> _favFilmes = {};
+  Set<String> _favSeries = {};
 
   @override
   void dispose() {
@@ -64,8 +66,13 @@ class _BuscaScreenState extends ConsumerState<BuscaScreen> {
       excluirFilmes: await ref.read(categoriasOcultasProvider(TipoConteudo.filme).future),
       excluirSeries: await ref.read(categoriasOcultasProvider(TipoConteudo.serie).future),
     );
+    final repo = ref.read(catalogoRepositoryProvider);
+    final favF = (await repo.favoritos(lista.id, 'filme')).toSet();
+    final favS = (await repo.favoritos(lista.id, 'serie')).toSet();
     if (!mounted || _ctrl.text.trim() != termo) return;
     setState(() {
+      _favFilmes = favF;
+      _favSeries = favS;
       _resultado = r;
       _buscando = false;
     });
@@ -77,6 +84,15 @@ class _BuscaScreenState extends ConsumerState<BuscaScreen> {
     final p = ref.read(sharedPrefsProvider);
     final l = [t, ...(p.getStringList(_chaveRecentes) ?? const <String>[]).where((x) => x.toLowerCase() != t.toLowerCase())];
     p.setStringList(_chaveRecentes, l.take(6).toList());
+  }
+
+  Future<void> _favoritar(String tipo, String id) async {
+    final lista = ref.read(listaAtivaProvider);
+    if (lista == null) return;
+    final fav = await ref.read(catalogoRepositoryProvider).alternarFavorito(lista.id, tipo, id);
+    if (!mounted) return;
+    final c = tipo == 'filme' ? _favFilmes : _favSeries;
+    setState(() => fav ? c.add(id) : c.remove(id));
   }
 
   void _definir(String t) {
@@ -98,6 +114,10 @@ class _BuscaScreenState extends ConsumerState<BuscaScreen> {
       controller: _ctrl,
       resultado: _resultado,
       buscando: _buscando,
+      favFilmes: _favFilmes,
+      favSeries: _favSeries,
+      onFavoritarFilme: (f) => _favoritar('filme', f.extId),
+      onFavoritarSerie: (s) => _favoritar('serie', s.extId),
       populares: sugestoes,
       tituloPopulares: recentes.isNotEmpty ? 'Buscas recentes' : 'Buscas populares',
       aoVivo: inicio?.aoVivo ?? const [],
@@ -130,6 +150,10 @@ class BuscaView extends StatelessWidget {
     this.tv = false,
     this.resultado,
     this.buscando = false,
+    this.favFilmes = const {},
+    this.favSeries = const {},
+    this.onFavoritarFilme,
+    this.onFavoritarSerie,
     this.populares = const [],
     this.tituloPopulares = 'Buscas populares',
     this.aoVivo = const [],
@@ -148,6 +172,10 @@ class BuscaView extends StatelessWidget {
   final bool tv;
   final ResultadoBusca? resultado;
   final bool buscando;
+  final Set<String> favFilmes;
+  final Set<String> favSeries;
+  final ValueChanged<FilmeRow>? onFavoritarFilme;
+  final ValueChanged<SerieRow>? onFavoritarSerie;
   final List<String> populares;
   final String tituloPopulares;
   final List<CanalRow> aoVivo;
@@ -224,14 +252,32 @@ class BuscaView extends StatelessWidget {
         _h4('Filmes · ${r.filmes.length}'),
         _fileira(r.filmes.length, vnAlturaPoster(tv: tv), (_, i) {
           final f = r.filmes[i];
-          return VnPosterCard(titulo: f.nome, capa: f.capa, rotulo: 'Filme', tv: tv, largura: larguraPoster, onTap: () => onFilme?.call(f));
+          return VnPosterCard(
+            titulo: f.nome,
+            capa: f.capa,
+            rotulo: 'Filme',
+            tv: tv,
+            largura: larguraPoster,
+            favorito: favFilmes.contains(f.extId),
+            onFavoritar: onFavoritarFilme == null ? null : () => onFavoritarFilme!(f),
+            onTap: () => onFilme?.call(f),
+          );
         }),
       ],
       if (r.series.isNotEmpty) ...[
         _h4('Séries · ${r.series.length}'),
         _fileira(r.series.length, vnAlturaPoster(tv: tv), (_, i) {
           final s = r.series[i];
-          return VnPosterCard(titulo: s.nome, capa: s.capa, rotulo: 'Série', tv: tv, largura: larguraPoster, onTap: () => onSerie?.call(s));
+          return VnPosterCard(
+            titulo: s.nome,
+            capa: s.capa,
+            rotulo: 'Série',
+            tv: tv,
+            largura: larguraPoster,
+            favorito: favSeries.contains(s.extId),
+            onFavoritar: onFavoritarSerie == null ? null : () => onFavoritarSerie!(s),
+            onTap: () => onSerie?.call(s),
+          );
         }),
       ],
     ];
