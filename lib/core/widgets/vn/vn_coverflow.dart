@@ -227,6 +227,21 @@ class _VnCoverflowState extends State<VnCoverflow> with SingleTickerProviderStat
     final ordem = List.generate(_n, (k) => k)
       ..sort((a, b) => vnCfDesloc(b, _atual, _n).abs().compareTo(vnCfDesloc(a, _atual, _n).abs()));
 
+    // O cartão (arte + sombra) é montado uma vez por troca, fora do AnimatedBuilder:
+    // a cada quadro só mudam a matriz, a opacidade e a camada do `brightness`, e o
+    // desenho do cartão (RepaintBoundary) é reaproveitado.
+    final cartoes = [
+      for (var k = 0; k < _n; k++)
+        GestureDetector(
+          onTap: () => k == _atual ? widget.onAbrir(_itens[k]) : _irPara(k),
+          child: _CartaoCf(
+            item: _itens[k],
+            // `.cf .it` não anima o box-shadow: o foco troca a sombra na hora.
+            foco: k == _atual && anelFoco ? acc : null,
+          ),
+        ),
+    ];
+
     final palco = SizedBox(
       height: VnTam.coverflowAltura,
       child: LayoutBuilder(
@@ -241,7 +256,11 @@ class _VnCoverflowState extends State<VnCoverflow> with SingleTickerProviderStat
                 children: [
                   for (final k in ordem)
                     if (estados[k].opacidade > 0.001)
+                      // Chave por cartão: a ordem (z-index) muda a cada troca e,
+                      // sem ela, cada posição passava a mostrar outro filme (imagem
+                      // resolvida de novo, fade do CachedNetworkImage, tranco).
                       Positioned(
+                        key: ValueKey<int>(k),
                         left: cx - card.width / 2,
                         top: 10,
                         width: card.width,
@@ -251,14 +270,21 @@ class _VnCoverflowState extends State<VnCoverflow> with SingleTickerProviderStat
                           child: Transform(
                             alignment: Alignment.center,
                             transform: estados[k].matriz(),
-                            child: GestureDetector(
-                              onTap: () => k == _atual ? widget.onAbrir(_itens[k]) : _irPara(k),
-                              child: _CartaoCf(
-                                item: _itens[k],
-                                brilho: estados[k].brilho,
-                                // `.cf .it` não anima o box-shadow: o foco troca a sombra na hora.
-                                foco: k == _atual && anelFoco ? acc : null,
-                              ),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                cartoes[k],
+                                // `filter: brightness()`: camada preta por cima, fora do RepaintBoundary.
+                                if (estados[k].brilho < .999)
+                                  IgnorePointer(
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        color: Colors.black.withValues(alpha: (1 - estados[k].brilho).clamp(0.0, 1.0)),
+                                        borderRadius: BorderRadius.circular(VnRaio.coverflow),
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
                         ),
@@ -327,7 +353,9 @@ class _VnCoverflowState extends State<VnCoverflow> with SingleTickerProviderStat
             // .cf-info
             Column(
               children: [
-                if (cur.ano != null) Text('${cur.ano}', style: VnTipo.cfAno()),
+                // `.cf-info .y` existe sempre no protótipo: a linha fica reservada
+                // mesmo sem ano, para a página não pular a cada troca.
+                Text(cur.ano == null ? ' ' : '${cur.ano}', style: VnTipo.cfAno()),
                 const SizedBox(height: 4),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: VnEsp.lateralCel),
@@ -344,6 +372,9 @@ class _VnCoverflowState extends State<VnCoverflow> with SingleTickerProviderStat
                     if (cur.genero != null) VnTag(cur.genero!),
                     if (cur.duracao != null) VnTag(cur.duracao!),
                     if (cur.nota != null && cur.nota! > 0) VnNota(cur.nota!),
+                    // `.cf-info .meta` também existe sempre: sem dados, guarda a altura de uma etiqueta.
+                    if (cur.genero == null && cur.duracao == null && (cur.nota == null || cur.nota! <= 0))
+                      const Visibility(visible: false, maintainSize: true, maintainAnimation: true, maintainState: true, child: VnTag(' ')),
                   ],
                 ),
               ],
@@ -355,11 +386,11 @@ class _VnCoverflowState extends State<VnCoverflow> with SingleTickerProviderStat
   }
 }
 
-/// Cartão do carrossel: arte com `brightness` (camada preta) e, no foco, o anel do CSS.
+/// Cartão do carrossel: arte, sombra e, no foco, o anel do CSS. A camada do
+/// `brightness` fica fora (no palco), para o desenho daqui não mudar a cada quadro.
 class _CartaoCf extends StatelessWidget {
-  const _CartaoCf({required this.item, required this.brilho, this.foco});
+  const _CartaoCf({required this.item, this.foco});
   final VnDestaque item;
-  final double brilho;
   final Color? foco;
 
   @override
@@ -371,13 +402,7 @@ class _CartaoCf extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(VnRaio.coverflow),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            VnImagem(url: item.capa, nome: item.titulo, rotulo: item.rotulo, larguraCache: 400, tamanhoTitulo: 20),
-            if (brilho < .999) ColoredBox(color: Colors.black.withValues(alpha: (1 - brilho).clamp(0.0, 1.0))),
-          ],
-        ),
+        child: VnImagem(url: item.capa, nome: item.titulo, rotulo: item.rotulo, larguraCache: 400, tamanhoTitulo: 20),
       ),
     );
     return RepaintBoundary(
