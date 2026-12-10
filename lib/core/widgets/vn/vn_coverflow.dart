@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter, TileMode;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -39,8 +40,8 @@ class VnDestaque {
 /// destaque, laterais em perspectiva, rotação automática, deslizar no celular,
 /// ←/→ na TV, pontinhos e título/chips do item central embaixo.
 ///
-/// No máximo 7 cards montados. Com [reduzirAnimacoes], troca o 3D por um
-/// deslize simples (TV Box fraca).
+/// No máximo 7 cards montados. Estilo em [vnCfEstilo]. Com [reduzirAnimacoes]
+/// (TV Box fraca) só sai o desfoque; o movimento é o mesmo.
 class VnCoverflow extends StatefulWidget {
   const VnCoverflow({
     super.key,
@@ -66,42 +67,78 @@ class VnCoverflow extends StatefulWidget {
   State<VnCoverflow> createState() => _VnCoverflowState();
 }
 
-/// Estado visual de um cartão do carrossel (`coverflow()` do protótipo, para o deslocamento [o]).
-class VnCfEstado {
-  const VnCfEstado({required this.x, required this.z, required this.rot, required this.escala, required this.opacidade, required this.brilho});
+/// Estilo do carrossel. Decisão do Eliel (10/12/2026): [exemplo] (vídeo dele,
+/// `docs/referencias/exemplo-carrossel-eliel.mp4`), **fora do protótipo**.
+/// [prototipo] = `coverflow()` do protótipo (3D), mantido para voltar se ele pedir.
+enum VnCfEstilo { prototipo, exemplo }
 
-  /// `translateX(o·passo)`.
+/// Estilo em uso (uma linha para trocar).
+const VnCfEstilo vnCfEstilo = VnCfEstilo.exemplo;
+
+/// Estado visual de um cartão para o deslocamento [o] (0 = centro).
+class VnCfEstado {
+  const VnCfEstado({
+    required this.x,
+    required this.z,
+    required this.rot,
+    required this.escala,
+    required this.opacidade,
+    required this.brilho,
+    required this.desfoque,
+  });
+
+  /// `translateX`.
   final double x;
 
-  /// `translateZ(−a·140px)`.
+  /// `translateZ` (CSS).
   final double z;
 
-  /// `rotateY(−o·28deg)` (graus).
+  /// `rotateY` em graus (CSS).
   final double rot;
 
-  /// `scale(a ? .86 : 1)`.
   final double escala;
-
-  /// `opacity: a>2 ? 0 : 1−a·.18`.
   final double opacidade;
 
-  /// `filter: brightness(1−a·.25)`.
+  /// `brightness()`.
   final double brilho;
 
-  factory VnCfEstado.para(int o, double passo) {
+  /// `blur(px)` do CSS = sigma do Flutter.
+  final double desfoque;
+
+  /// [largura] = largura do cartão (200). [passo] = passo do protótipo (118/170).
+  factory VnCfEstado.para(int o, {required double passo, required double largura, VnCfEstilo estilo = vnCfEstilo}) {
     final a = o.abs();
-    return VnCfEstado(
-      x: o * passo,
-      z: -a * 140,
-      rot: -o * 28,
-      escala: a == 0 ? 1 : .86,
-      opacidade: a > 2 ? 0 : 1 - a * .18,
-      brilho: 1 - a * .25,
-    );
+    switch (estilo) {
+      case VnCfEstilo.prototipo:
+        // `translateX(o·passo) translateZ(−a·140) rotateY(−o·28deg) scale(a?.86:1)`,
+        // `opacity:a>2?0:1−a·.18`, `brightness(1−a·.25)`.
+        return VnCfEstado(
+          x: o * passo,
+          z: -a * 140,
+          rot: -o * 28,
+          escala: a == 0 ? 1 : .86,
+          opacidade: a > 2 ? 0 : 1 - a * .18,
+          brilho: 1 - a * .25,
+          desfoque: 0,
+        );
+      case VnCfEstilo.exemplo:
+        // Vídeo do Eliel: retos, laterais sobrepostas pela metade, menores,
+        // mais escuras e desfocadas; a partir do 3º some.
+        final b = math.min(a, 2);
+        return VnCfEstado(
+          x: o * largura * .5,
+          z: 0,
+          rot: 0,
+          escala: 1 - b * .08,
+          opacidade: a > 2 ? 0 : 1,
+          brilho: 1 - b * .3,
+          desfoque: b * 4.0,
+        );
+    }
   }
 
-  /// Interpolação do navegador: transform com [tt] (curva da marca, .55 s);
-  /// opacidade e brilho com [to] (ease, .5 s).
+  /// Posição/escala com [tt] (`Cubic(.2,.8,.2,1)`, 0,55 s);
+  /// opacidade, brilho e desfoque com [to] (`ease`, 0,5 s).
   static VnCfEstado lerp(VnCfEstado de, VnCfEstado para, double tt, double to) {
     double l(double a, double b, double t) => a + (b - a) * t;
     return VnCfEstado(
@@ -111,10 +148,11 @@ class VnCfEstado {
       escala: l(de.escala, para.escala, tt),
       opacidade: l(de.opacidade, para.opacidade, to),
       brilho: l(de.brilho, para.brilho, to),
+      desfoque: l(de.desfoque, para.desfoque, to),
     );
   }
 
-  /// Matriz equivalente a `translateX translateZ rotateY scale` com `perspective:1100px`.
+  /// `translateX translateZ rotateY scale` com `perspective:1100px`.
   /// No Flutter o eixo Z é invertido em relação ao CSS (+z afasta), e o
   /// `rotateY` também (por isso os sinais trocados).
   Matrix4 matriz() => Matrix4.identity()
@@ -147,7 +185,10 @@ class _VnCoverflowState extends State<VnCoverflow> with SingleTickerProviderStat
   int get _atual => _n == 0 ? 0 : ((_i % _n) + _n) % _n;
   double get _passo => widget.tv ? VnTam.coverflowPassoTv : VnTam.coverflowPassoCel;
 
-  List<VnCfEstado> _alvos() => [for (var k = 0; k < _n; k++) VnCfEstado.para(vnCfDesloc(k, _atual, _n), _passo)];
+  List<VnCfEstado> _alvos() => [
+        for (var k = 0; k < _n; k++)
+          VnCfEstado.para(vnCfDesloc(k, _atual, _n), passo: _passo, largura: VnTam.coverflow.width),
+      ];
 
   /// Estado de cada cartão agora (para recomeçar uma transição interrompida do ponto atual).
   List<VnCfEstado> _agora() {
@@ -214,6 +255,17 @@ class _VnCoverflowState extends State<VnCoverflow> with SingleTickerProviderStat
     });
     _anim.forward(from: 0);
   }
+
+  /// Desfoque das laterais (vídeo do Eliel), por cima do RepaintBoundary do
+  /// cartão: só o filtro muda por quadro. "Reduzir animações" tira o desfoque
+  /// (e só ele: tempos, curva, posições, escala e brilho ficam iguais).
+  /// O `ImageFiltered` fica sempre na árvore (só liga/desliga): entrar e sair
+  /// dele recriaria o cartão e a imagem a cada troca.
+  Widget _comDesfoque(Widget arte, double d) => ImageFiltered(
+        enabled: d > .05 && !widget.reduzirAnimacoes,
+        imageFilter: ImageFilter.blur(sigmaX: d, sigmaY: d, tileMode: TileMode.decal),
+        child: arte,
+      );
 
   void _irPara(int k) => _ir(vnCfDesloc(k, _atual, _n));
 
@@ -296,7 +348,7 @@ class _VnCoverflowState extends State<VnCoverflow> with SingleTickerProviderStat
                             child: Stack(
                               fit: StackFit.expand,
                               children: [
-                                cartoes[k],
+                                _comDesfoque(cartoes[k], estados[k].desfoque),
                                 // `filter: brightness()`: camada preta por cima, fora do RepaintBoundary.
                                 if (estados[k].brilho < .999)
                                   IgnorePointer(

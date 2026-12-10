@@ -56,6 +56,27 @@ void main() {
       .getTranslation()
       .x;
 
+
+  /// Escala do cartão [k] agora (sem rotação, `entry(0,0)` é a escala).
+  double escalaDo(WidgetTester t, int k) => t
+      .widget<Transform>(find.descendant(of: find.byKey(ValueKey<int>(k)), matching: find.byType(Transform)).first)
+      .transform
+      .entry(0, 0);
+
+  /// `brightness` do cartão [k] (1 − opacidade da camada preta).
+  double brilhoDo(WidgetTester t, int k) {
+    final camada = find.descendant(
+      of: find.byKey(ValueKey<int>(k)),
+      matching: find.byWidgetPredicate((w) => w is DecoratedBox && w.decoration is BoxDecoration && (w.decoration as BoxDecoration).color != null),
+    );
+    if (camada.evaluate().isEmpty) return 1;
+    return 1 - (t.widget<DecoratedBox>(camada.first).decoration as BoxDecoration).color!.a;
+  }
+
+  bool temDesfoque(WidgetTester t, int k) => t
+      .widget<ImageFiltered>(find.descendant(of: find.byKey(ValueKey<int>(k)), matching: find.byType(ImageFiltered)))
+      .enabled;
+
   testWidgets('carrossel: com "Remover animações" do sistema a troca ainda leva 550 ms', (t) async {
     // O que o Android liga com "Remover animações" / escala de animação desligada.
     debugSemanticsDisableAnimations = true;
@@ -93,5 +114,69 @@ void main() {
     final c = vnControlador(const TestVSync(), duracao: VnAnim.coverflow);
     expect(c.animationBehavior, AnimationBehavior.preserve);
     c.dispose();
+  });
+
+  group('estilo do exemplo do Eliel (fora do protótipo)', () {
+    const largura = 200.0; // VnTam.coverflow.width
+    double curva(int ms) => VnAnim.curvaCoverflow.transform(ms / 550);
+    double ease(int ms) => Curves.ease.transform((ms / 500).clamp(0.0, 1.0));
+
+    test('posições finais: centro reto e inteiro, laterais menores, escuras e desfocadas', () {
+      final c = VnCfEstado.para(0, passo: 118, largura: largura);
+      expect([c.x, c.rot, c.escala, c.brilho, c.desfoque, c.opacidade], [0, 0, 1, 1, 0, 1]);
+      final d = VnCfEstado.para(1, passo: 118, largura: largura);
+      expect(d.x, 100); // sobreposto pela metade
+      expect(d.rot, 0);
+      expect(d.escala, closeTo(.92, 1e-9));
+      expect(d.brilho, closeTo(.7, 1e-9));
+      expect(d.desfoque, 4);
+      expect(VnCfEstado.para(-2, passo: 118, largura: largura).desfoque, 8);
+      expect(VnCfEstado.para(3, passo: 118, largura: largura).opacidade, 0);
+      // O 3D do protótipo continua disponível.
+      expect(VnCfEstado.para(1, passo: 118, largura: largura, estilo: VnCfEstilo.prototipo).rot, -28);
+    });
+
+    Future<void> conferirTroca(WidgetTester t) async {
+      await t.pumpWidget(_app(_itens));
+      expect(xDo(t, 1), closeTo(100, .5));
+      await t.pump(VnAnim.autoCoverflow); // início da troca (0 ms)
+      var ant = 0;
+      for (final ms in [0, 100, 275, 550]) {
+        await t.pump(Duration(milliseconds: ms - ant));
+        ant = ms;
+        final esperado = VnCfEstado.lerp(
+          VnCfEstado.para(1, passo: 118, largura: largura),
+          VnCfEstado.para(0, passo: 118, largura: largura),
+          curva(ms),
+          ease(ms),
+        );
+        expect(xDo(t, 1), closeTo(100 * (1 - curva(ms)), .5), reason: '$ms ms');
+        expect(escalaDo(t, 1), closeTo(esperado.escala, 1e-3), reason: '$ms ms');
+        expect(brilhoDo(t, 1), closeTo(esperado.brilho, 1e-3), reason: '$ms ms');
+        expect(temDesfoque(t, 1), esperado.desfoque > .05, reason: '$ms ms');
+      }
+      // Em 550 ms: centro inteiro; o que saiu (0) está à esquerda, menor, escuro e desfocado.
+      expect(escalaDo(t, 1), closeTo(1, 1e-6));
+      expect(brilhoDo(t, 1), 1);
+      expect(temDesfoque(t, 1), isFalse);
+      expect(xDo(t, 0), closeTo(-100, .5));
+      expect(escalaDo(t, 0), closeTo(.92, 1e-3));
+      expect(brilhoDo(t, 0), closeTo(.7, 1e-3));
+      expect(temDesfoque(t, 0), isTrue);
+    }
+
+    testWidgets('troca: valores em 0, 100, 275 e 550 ms', conferirTroca);
+
+    testWidgets('troca com o sistema "sem animações": mesmos valores, não pula para o fim', (t) async {
+      t.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      // Prova de que o "sem animações" está valendo: um controle comum encurta para 5%.
+      final comum = AnimationController(vsync: const TestVSync(), duration: VnAnim.coverflow)..forward();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 40));
+      expect(comum.isCompleted, isTrue);
+      comum.dispose();
+      await conferirTroca(t);
+    });
   });
 }

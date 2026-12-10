@@ -20,7 +20,7 @@ import 'data/rede/texto_utf8.dart';
 
 Future<void> main() async {
   // Animações nunca encurtadas pelo "Remover animações" do sistema (DECISOES).
-  VnBinding.ensureInitialized();
+  VnBinding.garantir();
   debugPrint(linhaAnimacoesDoSistema());
 
   // Erros inesperados vão para o log (sem dados sensíveis) e não derrubam o app.

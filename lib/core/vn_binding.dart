@@ -16,27 +16,27 @@ import 'package:flutter/widgets.dart';
 class VnBinding extends WidgetsFlutterBinding {
   VnBinding._();
 
-  /// Chamar na primeira linha do `main`, no lugar de `WidgetsFlutterBinding.ensureInitialized()`.
-  static WidgetsBinding ensureInitialized() {
-    _iniciado ??= VnBinding._();
+  /// Chamar na PRIMEIRA linha do `main()`, antes de qualquer
+  /// `WidgetsFlutterBinding.ensureInitialized()` (inclusive de plugins).
+  static WidgetsBinding garantir() {
+    if (!_criado) {
+      VnBinding._();
+      _criado = true;
+    }
     return WidgetsBinding.instance;
   }
 
-  static VnBinding? _iniciado;
+  static bool _criado = false;
+
+  /// Valor que o Android mandou (só para diagnóstico).
+  static bool get sistemaPediuSemAnimacao =>
+      WidgetsBinding.instance.platformDispatcher.accessibilityFeatures.disableAnimations;
 
   @override
   bool get disableAnimations => false;
 }
 
-/// O sistema pediu "sem animações"? (só para conferência no diagnóstico)
-bool get sistemaPedeSemAnimacoes => WidgetsBinding
-    .instance
-    .platformDispatcher
-    .accessibilityFeatures
-    .disableAnimations;
-
 /// Linha do relatório de diagnóstico e do log de abertura.
-String linhaAnimacoesDoSistema([bool? pedeSem]) =>
-    (pedeSem ?? sistemaPedeSemAnimacoes)
-    ? 'Animações do sistema: desligadas (o app mantém os tempos do protótipo)'
-    : 'Animações do sistema: normais';
+String linhaAnimacoesDoSistema([bool? pediuSem]) => (pediuSem ?? VnBinding.sistemaPediuSemAnimacao)
+    ? 'Animações do sistema: desligadas (o app ignora)'
+    : 'Animações do sistema: ligadas (o app ignora)';

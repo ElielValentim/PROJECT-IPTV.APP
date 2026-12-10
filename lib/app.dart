@@ -59,8 +59,10 @@ class VnexusApp extends ConsumerWidget {
           minScaleFactor: 0.9,
           maxScaleFactor: 1.2,
         );
+        // `disableAnimations: false`: widgets que leem o MediaQuery também não
+        // obedecem ao "Remover animações" do sistema (DECISOES; ver VnBinding).
         return MediaQuery(
-          data: mq.copyWith(textScaler: escala),
+          data: mq.copyWith(textScaler: escala, disableAnimations: false),
           child: VnModo(
             tv: isTv,
             child: _AvisosGlobais(
