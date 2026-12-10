@@ -378,11 +378,14 @@ class CatalogoRepository {
     Set<String> excluirCanais = const {},
     Set<String> excluirFilmes = const {},
     Set<String> excluirSeries = const {},
+    bool canais = true,
+    bool filmes = true,
+    bool series = true,
   }) async {
     final t = normalizar(termo);
     if (t.isEmpty) return (canais: <CanalRow>[], filmes: <FilmeRow>[], series: <SerieRow>[]);
     final padrao = '%${t.replaceAll('%', '')}%';
-    final canais = await (db.select(db.canais)
+    final rCanais = !canais ? <CanalRow>[] : await (db.select(db.canais)
           ..where((c) =>
               c.listaId.equals(listaId) &
               c.nomeNorm.like(padrao) &
@@ -390,7 +393,7 @@ class CatalogoRepository {
           ..orderBy([(c) => OrderingTerm.asc(c.ordem)])
           ..limit(limite))
         .get();
-    final filmes = await (db.select(db.filmes)
+    final rFilmes = !filmes ? <FilmeRow>[] : await (db.select(db.filmes)
           ..where((f) =>
               f.listaId.equals(listaId) &
               f.nomeNorm.like(padrao) &
@@ -398,7 +401,7 @@ class CatalogoRepository {
           ..orderBy([(f) => OrderingTerm.asc(f.ordem)])
           ..limit(limite))
         .get();
-    final series = await (db.select(db.series)
+    final rSeries = !series ? <SerieRow>[] : await (db.select(db.series)
           ..where((s) =>
               s.listaId.equals(listaId) &
               s.nomeNorm.like(padrao) &
@@ -406,7 +409,7 @@ class CatalogoRepository {
           ..orderBy([(s) => OrderingTerm.asc(s.ordem)])
           ..limit(limite))
         .get();
-    return (canais: canais, filmes: filmes, series: series);
+    return (canais: rCanais, filmes: rFilmes, series: rSeries);
   }
 
   // -------------------------------------------------------------------------

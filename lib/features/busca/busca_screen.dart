@@ -16,14 +16,17 @@ import '../conteudo/vn_dados.dart';
 import '../inicio/inicio_screen.dart';
 import '../listas/listas_controller.dart';
 import '../player/abrir_player.dart';
+import 'escopo_busca.dart';
 
 typedef ResultadoBusca = ({List<CanalRow> canais, List<FilmeRow> filmes, List<SerieRow> series});
 
 const _chaveRecentes = 'busca.recentes';
 
-/// `V.search` — busca em canais, filmes e séries ao mesmo tempo.
+/// `V.search` — busca em canais, filmes e séries ao mesmo tempo (Início) ou
+/// só no tipo da aba que abriu ([escopo]).
 class BuscaScreen extends ConsumerStatefulWidget {
-  const BuscaScreen({super.key});
+  const BuscaScreen({super.key, this.escopo = EscopoBusca.geral});
+  final EscopoBusca escopo;
 
   @override
   ConsumerState<BuscaScreen> createState() => _BuscaScreenState();
@@ -65,6 +68,9 @@ class _BuscaScreenState extends ConsumerState<BuscaScreen> {
       excluirCanais: await ref.read(categoriasOcultasProvider(TipoConteudo.aoVivo).future),
       excluirFilmes: await ref.read(categoriasOcultasProvider(TipoConteudo.filme).future),
       excluirSeries: await ref.read(categoriasOcultasProvider(TipoConteudo.serie).future),
+      canais: widget.escopo.incluiCanais,
+      filmes: widget.escopo.incluiFilmes,
+      series: widget.escopo.incluiSeries,
     );
     final repo = ref.read(catalogoRepositoryProvider);
     final favF = (await repo.favoritos(lista.id, 'filme')).toSet();
@@ -78,12 +84,15 @@ class _BuscaScreenState extends ConsumerState<BuscaScreen> {
     });
   }
 
+  /// Buscas recentes separadas por escopo (em Filmes, só o que se buscou em Filmes).
+  String get _chave => widget.escopo == EscopoBusca.geral ? _chaveRecentes : '$_chaveRecentes.${widget.escopo.name}';
+
   void _guardarTermo() {
     final t = _ctrl.text.trim();
     if (t.length < 2) return;
     final p = ref.read(sharedPrefsProvider);
-    final l = [t, ...(p.getStringList(_chaveRecentes) ?? const <String>[]).where((x) => x.toLowerCase() != t.toLowerCase())];
-    p.setStringList(_chaveRecentes, l.take(6).toList());
+    final l = [t, ...(p.getStringList(_chave) ?? const <String>[]).where((x) => x.toLowerCase() != t.toLowerCase())];
+    p.setStringList(_chave, l.take(6).toList());
   }
 
   Future<void> _favoritar(String tipo, String id) async {
@@ -105,12 +114,17 @@ class _BuscaScreenState extends ConsumerState<BuscaScreen> {
   Widget build(BuildContext context) {
     final tv = ref.watch(isTvProvider);
     final inicio = ref.watch(dadosInicioProvider).value;
-    final recentes = ref.read(sharedPrefsProvider).getStringList(_chaveRecentes) ?? const <String>[];
-    final sugestoes = recentes.isNotEmpty
-        ? recentes
-        : [for (final (_, nome) in inicio?.categoriasAoVivo ?? <(String, String)>[]) nome].take(6).toList();
+    final escopo = widget.escopo;
+    final recentes = ref.read(sharedPrefsProvider).getStringList(_chave) ?? const <String>[];
+    final categorias = switch (escopo) {
+      EscopoBusca.filmes => inicio?.categoriasFilmes.values ?? const <String>[],
+      EscopoBusca.series => inicio?.categoriasSeries.values ?? const <String>[],
+      _ => [for (final (_, nome) in inicio?.categoriasAoVivo ?? <(String, String)>[]) nome],
+    };
+    final sugestoes = recentes.isNotEmpty ? recentes : categorias.take(6).toList();
     return BuscaView(
       tv: tv,
+      escopo: escopo,
       controller: _ctrl,
       resultado: _resultado,
       buscando: _buscando,
@@ -120,7 +134,7 @@ class _BuscaScreenState extends ConsumerState<BuscaScreen> {
       onFavoritarSerie: (s) => _favoritar('serie', s.extId),
       populares: sugestoes,
       tituloPopulares: recentes.isNotEmpty ? 'Buscas recentes' : 'Buscas populares',
-      aoVivo: inicio?.aoVivo ?? const [],
+      aoVivo: escopo.incluiCanais ? inicio?.aoVivo ?? const [] : const [],
       agora: inicio?.agora ?? const {},
       onMudou: _mudou,
       onBuscar: _buscar,
@@ -148,6 +162,7 @@ class BuscaView extends StatelessWidget {
     super.key,
     required this.controller,
     this.tv = false,
+    this.escopo = EscopoBusca.geral,
     this.resultado,
     this.buscando = false,
     this.favFilmes = const {},
@@ -170,6 +185,7 @@ class BuscaView extends StatelessWidget {
 
   final TextEditingController controller;
   final bool tv;
+  final EscopoBusca escopo;
   final ResultadoBusca? resultado;
   final bool buscando;
   final Set<String> favFilmes;
@@ -238,6 +254,8 @@ class BuscaView extends StatelessWidget {
       ];
     }
     final larguraPoster = tv ? VnTam.posterTv.width : VnTam.posterCel.width;
+    // A legenda em Sora 12,5 ocupa ~20 px (não 18): folga para não estourar.
+    final alturaPoster = vnAlturaPoster(tv: tv) + 4;
     return [
       if (r.canais.isNotEmpty) ...[
         _h4('Canais · ${r.canais.length}'),
@@ -250,7 +268,7 @@ class BuscaView extends StatelessWidget {
       ],
       if (r.filmes.isNotEmpty) ...[
         _h4('Filmes · ${r.filmes.length}'),
-        _fileira(r.filmes.length, vnAlturaPoster(tv: tv), (_, i) {
+        _fileira(r.filmes.length, alturaPoster, (_, i) {
           final f = r.filmes[i];
           return VnPosterCard(
             titulo: f.nome,
@@ -266,7 +284,7 @@ class BuscaView extends StatelessWidget {
       ],
       if (r.series.isNotEmpty) ...[
         _h4('Séries · ${r.series.length}'),
-        _fileira(r.series.length, vnAlturaPoster(tv: tv), (_, i) {
+        _fileira(r.series.length, alturaPoster, (_, i) {
           final s = r.series[i];
           return VnPosterCard(
             titulo: s.nome,
@@ -292,7 +310,7 @@ class BuscaView extends StatelessWidget {
           VnHeader(titulo: 'Buscar', onPerfil: onPerfil),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: VnEsp.lateralCel),
-            child: _CaixaBusca(controller: controller, buscando: buscando, onMudou: onMudou, onBuscar: onBuscar, editavel: true),
+            child: _CaixaBusca(controller: controller, dica: escopo.dica, buscando: buscando, onMudou: onMudou, onBuscar: onBuscar, editavel: true),
           ),
           const SizedBox(height: 18),
           Padding(
@@ -317,7 +335,7 @@ class BuscaView extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _CaixaBusca(controller: controller, buscando: buscando, onMudou: onMudou, onBuscar: onBuscar, editavel: false),
+                      _CaixaBusca(controller: controller, dica: escopo.dica, buscando: buscando, onMudou: onMudou, onBuscar: onBuscar, editavel: false),
                       const SizedBox(height: 16),
                       _TecladoTv(controller: controller, onMudou: onMudou),
                     ],
@@ -337,8 +355,9 @@ class BuscaView extends StatelessWidget {
 /// `.s-box` — caixa de busca (no celular, campo de texto; na TV, só exibe o
 /// texto digitado no teclado da tela, com o cursor piscando).
 class _CaixaBusca extends StatelessWidget {
-  const _CaixaBusca({required this.controller, required this.editavel, this.buscando = false, this.onMudou, this.onBuscar});
+  const _CaixaBusca({required this.controller, required this.editavel, this.dica = 'Canais, filmes, séries…', this.buscando = false, this.onMudou, this.onBuscar});
   final TextEditingController controller;
+  final String dica;
   final bool editavel;
   final bool buscando;
   final ValueChanged<String>? onMudou;
@@ -375,7 +394,7 @@ class _CaixaBusca extends StatelessWidget {
                       border: InputBorder.none,
                       enabledBorder: InputBorder.none,
                       focusedBorder: InputBorder.none,
-                      hintText: 'Canais, filmes, séries…',
+                      hintText: dica,
                       hintStyle: VnTipo.sora(16, cor: const Color(0xFF6F6989)),
                     ),
                   )

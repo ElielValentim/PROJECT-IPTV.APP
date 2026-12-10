@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
+import '../busca/escopo_busca.dart';
 import '../../core/device/device_profile.dart';
 import '../../core/utils/texto.dart';
 import '../../core/widgets/comuns.dart';
@@ -256,7 +257,7 @@ class _AoVivoScreenState extends ConsumerState<AoVivoScreen> {
       ultimoIndice: ref.read(ultimoCanalProvider),
       onCategoria: _selecionarCategoria,
       onGuia: () => context.go(Rotas.guia),
-      onBuscar: () => context.go(Rotas.busca),
+      onBuscar: () => context.go(EscopoBusca.canais.rota),
       onPerfil: () => context.go(Rotas.config),
       onCanal: (c) => abrirCanal(context, ref, c, fila: dados?.canais),
       onFavoritar: _favoritar,

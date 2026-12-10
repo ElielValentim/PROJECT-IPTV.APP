@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../busca/escopo_busca.dart';
 import '../../core/device/device_profile.dart';
 import '../../core/utils/texto.dart';
 import '../../core/widgets/comuns.dart';
@@ -204,7 +205,7 @@ class _VodScreenState extends ConsumerState<VodScreen> {
         onAbrir: (i) => _ehFilme ? vnAbrirFilme(context, i.id) : vnAbrirSerie(context, i.id),
         onDestaque: (d) => vnAbrirDestaque(context, d),
         onFavoritar: _favoritar,
-        onBuscar: () => context.go(Rotas.busca),
+        onBuscar: () => context.go((_ehFilme ? EscopoBusca.filmes : EscopoBusca.series).rota),
         onPerfil: () => context.go(Rotas.config),
       ),
     );

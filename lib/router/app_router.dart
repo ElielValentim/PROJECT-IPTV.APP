@@ -13,6 +13,7 @@ import '../features/ao_vivo/ao_vivo_screen.dart';
 import '../features/auth/cadastro_screen.dart';
 import '../features/auth/login_screen.dart';
 import '../features/busca/busca_screen.dart';
+import '../features/busca/escopo_busca.dart';
 import '../features/comum/tela_nao_encontrada.dart';
 import '../features/configuracoes/configuracoes_screen.dart';
 import '../features/filmes/filme_detalhe_screen.dart';
@@ -150,7 +151,13 @@ final routerProvider = Provider<GoRouter>((ref) {
             pageBuilder: (_, _) => const NoTransitionPage(child: VodScreen(key: ValueKey('series'), tipo: TipoConteudo.serie)),
           ),
           GoRoute(path: Rotas.guia, pageBuilder: (_, _) => const NoTransitionPage(child: GuiaScreen())),
-          GoRoute(path: Rotas.busca, pageBuilder: (_, _) => const NoTransitionPage(child: BuscaScreen())),
+          GoRoute(
+            path: Rotas.busca,
+            pageBuilder: (_, s) {
+              final escopo = EscopoBusca.de(s.uri.queryParameters['escopo']);
+              return NoTransitionPage(child: BuscaScreen(key: ValueKey(escopo), escopo: escopo));
+            },
+          ),
           GoRoute(path: Rotas.config, pageBuilder: (_, _) => const NoTransitionPage(child: ConfiguracoesScreen())),
           GoRoute(
             path: '${Rotas.filme}/:id',
