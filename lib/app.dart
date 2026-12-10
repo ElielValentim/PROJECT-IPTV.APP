@@ -6,6 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/aviso_global.dart';
+import 'data/falhas/falhas_controller.dart';
 import 'data/atualizacao/atualizacao_controller.dart';
 import 'data/atualizacao/versao_publicada.dart';
 import 'features/atualizacao/telas_atualizacao.dart';
@@ -27,6 +28,8 @@ class VnexusApp extends ConsumerWidget {
     final router = ref.watch(routerProvider);
     final destaque = ref.watch(settingsProvider.select((s) => s.destaque));
     final isTv = ref.watch(isTvProvider);
+    // Registro de falhas de reprodução: envia a fila ao abrir, ao voltar a rede e a cada 15 min.
+    ref.watch(falhasProvider);
 
     return MaterialApp.router(
       title: 'VNEXUS TV',

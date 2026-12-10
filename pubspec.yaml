@@ -48,6 +48,8 @@ dependencies:
   crypto: ^3.0.6
   screen_brightness: ^2.1.11
   volume_controller: ^3.5.0
+  connectivity_plus: ^7.3.1
+  speech_to_text: ^7.4.0
 
 dev_dependencies:
   flutter_test:

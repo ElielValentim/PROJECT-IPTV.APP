@@ -25,6 +25,7 @@ import '../../data/local/preferences.dart';
 import '../../data/supabase/presenca_controller.dart';
 import '../../router/rotas.dart';
 import '../listas/listas_controller.dart';
+import '../../data/falhas/falhas_controller.dart';
 import 'diagnostico_player.dart';
 import 'item_reproducao.dart';
 import 'regra_reconexao.dart';
@@ -80,6 +81,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   // Reconexão / travamento
   int _tentativas = 0;
+  /// Últimas mensagens do mpv (mascaradas) e se travou, para o registro de falhas.
+  final _ultimasMpv = <String>[];
+  bool _travouNoBuffer = false;
   /// Posição em que o player foi reaberto na última reconexão.
   Duration _reabertoEm = Duration.zero;
   Timer? _timerReconexao;
@@ -261,10 +265,17 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       s.track.listen((v) => setState(() => _faixaAtual = v)),
       s.error.listen((e) {
         debugPrint('Player: erro de reprodução: ${mascararTexto(e)}');
+        _ultimasMpv.add('erro: ${mascararTexto(e)}');
+        if (_ultimasMpv.length > 8) _ultimasMpv.removeAt(0);
         _erroEm = DateTime.now();
       }),
       // Mensagens do mpv/FFmpeg (aviso ou pior), sem credenciais, para o logcat.
-      s.log.listen((l) => debugPrint('Player[mpv ${l.prefix}] ${l.level}: ${mascararTexto(l.text.trim())}')),
+      s.log.listen((l) {
+        final linha = '${l.prefix} ${l.level}: ${mascararTexto(l.text.trim())}';
+        debugPrint('Player[mpv] $linha');
+        _ultimasMpv.add(linha);
+        if (_ultimasMpv.length > 8) _ultimasMpv.removeAt(0);
+      }),
       s.completed.listen((fim) {
         if (!fim) return;
         if (_item.aoVivo) {
@@ -329,7 +340,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       _erroFinal = null;
       _carregando = true;
       _usandoAlternativa = alternativa;
-      if (!alternativa) _tentativas = 0;
+      if (!alternativa) {
+        _tentativas = 0;
+        _ultimasMpv.clear();
+        _travouNoBuffer = false;
+      }
       _agora = _proximo = null;
       if (!alternativa) {
         _fimMostrado = false;
@@ -458,6 +473,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   void _reconectar({required String motivo}) {
     if (!mounted || _timerReconexao != null) return;
     debugPrint('Player: reconectar ($motivo), tentativa ${_tentativas + 1}/$_maxTentativas');
+    if (motivo == 'buffer') _travouNoBuffer = true;
     _erroEm = null;
     _bufferDesde = null;
     if (_tentativas >= _maxTentativas) {
@@ -469,6 +485,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       }
       _player.stop();
       debugPrint('Player: desistiu depois de $_maxTentativas tentativas ($motivo)');
+      _registrarFalha();
       setState(
         () => _erroFinal = _item.aoVivo
             ? 'Não foi possível reproduzir. O canal pode estar fora do ar ou a sua internet instável.'
@@ -494,6 +511,28 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         _reconectar(motivo: 'falha');
       }
     });
+  }
+
+  /// Registro de falhas (fora do protótipo): só quando desiste; em segundo plano.
+  void _registrarFalha() {
+    String? codec(Iterable<String?> codecs) {
+      for (final c in codecs) {
+        if (c != null && c.isNotEmpty) return c;
+      }
+      return null;
+    }
+
+    final url = _usandoAlternativa && _item.urlAlternativa != null ? _item.urlAlternativa! : _item.url;
+    ref.read(falhasProvider).registrar(
+          item: _item,
+          url: url,
+          cabecalhos: _cabecalhos(_item),
+          tentativas: _maxTentativas,
+          textoPlayer: _ultimasMpv.join(' | '),
+          travou: _travouNoBuffer,
+          codecVideo: codec(_faixas.video.map((f) => f.codec)),
+          codecAudio: codec(_faixas.audio.map((f) => f.codec)),
+        );
   }
 
   void _tentarNovamente() {
