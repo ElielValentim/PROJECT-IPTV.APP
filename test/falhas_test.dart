@@ -85,6 +85,7 @@ void main() {
       expect(erroDeSocket(const SocketException('Failed host lookup: x')), ErroRede.dns);
       expect(erroDeSocket(const SocketException('x', osError: OSError('Connection refused', 111))), ErroRede.conexaoRecusada);
       expect(erroDeSocket(const SocketException('x', osError: OSError('Connection timed out', 110))), ErroRede.tempoEsgotado);
+      expect(erroDeSocket(const SocketException('x', osError: OSError('O computador remoto recusou a conexão', 1225))), ErroRede.conexaoRecusada);
     });
   });
 

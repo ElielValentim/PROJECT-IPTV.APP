@@ -151,7 +151,8 @@ ErroRede erroDeSocket(SocketException e) {
   if (m.contains('host lookup') || m.contains('no address') || m.contains('nodename') || codigo == 7 || codigo == 11001) {
     return ErroRede.dns;
   }
-  if (m.contains('refused') || codigo == 111 || codigo == 10061) return ErroRede.conexaoRecusada;
+  // Android/Linux: 111; Windows: 10061 e 1225 (mensagem traduzida pelo sistema).
+  if (m.contains('refused') || codigo == 111 || codigo == 10061 || codigo == 1225) return ErroRede.conexaoRecusada;
   if (m.contains('timed out') || codigo == 110 || codigo == 10060) return ErroRede.tempoEsgotado;
   if (m.contains('reset') || m.contains('broken pipe')) return ErroRede.corte;
   return ErroRede.outro;
