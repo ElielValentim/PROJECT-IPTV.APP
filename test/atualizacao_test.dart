@@ -75,6 +75,14 @@ void main() {
       expect(d(v(build: 12, minima: '1.9.0'), versao: '1.10.0', build: 11), TipoAtualizacao.disponivel);
     });
 
+    test('já com o build publicado: nunca pede de novo, mesmo com versão mínima errada no painel', () {
+      // Caso real de 09/12/2026: publicado 1.8.0 (em vez de 1.0.8), build 9, obrigatória, mínima 1.8.0.
+      expect(d(v(build: 9, minima: '1.8.0'), versao: '1.0.8', build: 9), TipoAtualizacao.nada);
+      expect(d(v(build: 9, minima: '1.8.0'), versao: '1.0.9', build: 10), TipoAtualizacao.nada);
+      // Quem ainda está no build 8 continua obrigado a atualizar.
+      expect(d(v(build: 9, minima: '1.8.0'), versao: '1.0.7', build: 8), TipoAtualizacao.obrigatoria);
+    });
+
     test('versao_minima nula nunca bloqueia', () {
       expect(d(v(build: 50)), TipoAtualizacao.disponivel);
     });

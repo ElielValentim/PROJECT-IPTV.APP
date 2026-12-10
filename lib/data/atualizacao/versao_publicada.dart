@@ -101,11 +101,15 @@ TipoAtualizacao decidirAtualizacao({
 }) {
   final v = publicada;
   if (v == null || !v.disponivel) return TipoAtualizacao.nada;
+  final build = v.codigoBuild;
+  // O aparelho já tem o build publicado (ou um mais novo): não há o que instalar.
+  // Sem isto, um engano na "versão mínima" do painel (ex.: 1.8.0 no lugar de
+  // 1.0.8) prendia o app pedindo a mesma atualização depois de instalada.
+  if (build != null && buildInstalado > 0 && build <= buildInstalado) return TipoAtualizacao.nada;
   final minima = v.versaoMinima;
   if (minima != null && RegrasAcesso.compararVersoes(versaoInstalada, minima) < 0) {
     return TipoAtualizacao.obrigatoria;
   }
-  final build = v.codigoBuild;
   if (build == null || build <= buildInstalado) return TipoAtualizacao.nada;
   if (buildDispensado != null && buildDispensado >= build) return TipoAtualizacao.nada;
   return TipoAtualizacao.disponivel;
