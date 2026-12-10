@@ -15,6 +15,7 @@ import 'core/env.dart';
 import 'core/theme/app_colors.dart';
 import 'data/local/preferencias_vod.dart';
 import 'data/local/preferences.dart';
+import 'data/rede/texto_utf8.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -40,6 +41,8 @@ Future<void> main() async {
       await Supabase.initialize(
         url: Env.supabaseUrl,
         publishableKey: Env.supabaseAnonKey,
+        // Respostas sempre decodificadas em UTF-8, mesmo sem `charset`.
+        httpClient: ClienteUtf8(),
         debug: false,
       );
     } catch (e) {

@@ -127,13 +127,9 @@ class AtualizacaoController extends Notifier<EstadoAtualizacao> with WidgetsBind
     try {
       final plataforma = plataformaDaApi(ref.read(deviceProfileProvider).plataforma);
       final dio = Dio(BaseOptions(connectTimeout: _limite, receiveTimeout: _limite, sendTimeout: _limite));
-      final r = await dio
-          .get<Object?>('$urlVersoes/$plataforma', options: Options(validateStatus: (_) => true))
-          .timeout(_limite);
       // 404, 503 ou qualquer erro: não faz nada nem mostra nada.
-      if (r.statusCode != 200 || r.data is! Map) return;
-      final v = VersaoPublicada.fromMap(Map<String, dynamic>.from(r.data! as Map));
-      _publicar(v);
+      final v = await buscarVersaoPublicada(dio, '$urlVersoes/$plataforma', limite: _limite);
+      if (v != null) _publicar(v);
     } catch (_) {
       // Sem internet: tenta de novo na próxima abertura/volta.
     } finally {

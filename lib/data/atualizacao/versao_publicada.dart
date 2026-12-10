@@ -1,7 +1,9 @@
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:dio/dio.dart';
 
+import '../rede/texto_utf8.dart';
 import '../supabase/regras_acesso.dart';
 
 /// Endereço público do painel (sem login, sem chave).
@@ -77,6 +79,20 @@ class VersaoPublicada {
           : const [],
     );
   }
+}
+
+/// `GET /api/publico/versoes/{plataforma}`. Lê o corpo em **bytes** e decodifica
+/// como UTF-8: o painel responde `application/json` sem `charset` e as notas
+/// têm acentos. 404, 503, corpo que não é objeto ou erro → `null` (o app não mostra nada).
+Future<VersaoPublicada?> buscarVersaoPublicada(Dio dio, String url, {Duration limite = const Duration(seconds: 10)}) async {
+  final r = await dio
+      .get<List<int>>(url, options: Options(responseType: ResponseType.bytes, validateStatus: (_) => true))
+      .timeout(limite);
+  final bytes = r.data;
+  if (r.statusCode != 200 || bytes == null) return null;
+  final dados = jsonUtf8(bytes);
+  if (dados is! Map) return null;
+  return VersaoPublicada.fromMap(Map<String, dynamic>.from(dados));
 }
 
 String? _txt(Object? v) {

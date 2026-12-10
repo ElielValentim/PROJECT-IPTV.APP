@@ -33,6 +33,7 @@ dependencies:
 
   # Rede, mídia e utilitários
   dio: ^5.11.1
+  http: ^1.6.0 # ClienteUtf8 do Supabase (já vinha pelo supabase_flutter)
   cached_network_image: ^3.4.1
   xml: ^7.0.1
   archive: ^4.7.1
