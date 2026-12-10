@@ -157,6 +157,7 @@ void main() {
           BuscaView(
             tv: tv,
             controller: TextEditingController(),
+            vozDisponivel: true, // o protótipo desenha o mic
             populares: const ['Futebol', 'Eclipse 9', 'Notícias', 'Fronteira Zero', 'Infantil', 'Documentário'],
             aoVivo: DadosDemo.canais.take(3).toList(),
             agora: DadosDemo.agora(base),

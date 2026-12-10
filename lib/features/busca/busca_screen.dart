@@ -17,6 +17,7 @@ import '../inicio/inicio_screen.dart';
 import '../listas/listas_controller.dart';
 import '../player/abrir_player.dart';
 import 'escopo_busca.dart';
+import 'voz_busca.dart';
 
 typedef ResultadoBusca = ({List<CanalRow> canais, List<FilmeRow> filmes, List<SerieRow> series});
 
@@ -39,9 +40,53 @@ class _BuscaScreenState extends ConsumerState<BuscaScreen> {
   bool _buscando = false;
   Set<String> _favFilmes = {};
   Set<String> _favSeries = {};
+  bool _vozDisponivel = false;
+  bool _ouvindo = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _conferirVoz();
+  }
+
+  Future<void> _conferirVoz() async {
+    final ok = await ref.read(motorVozProvider).disponivel();
+    if (mounted && ok != _vozDisponivel) setState(() => _vozDisponivel = ok);
+  }
+
+  /// Toque no microfone: começa a ouvir (o sistema pede a permissão na 1ª vez)
+  /// ou para. O texto reconhecido vai para o campo e a busca roda.
+  Future<void> _voz() async {
+    final motor = ref.read(motorVozProvider);
+    if (_ouvindo) {
+      await motor.parar();
+      if (mounted) setState(() => _ouvindo = false);
+      return;
+    }
+    setState(() => _ouvindo = true);
+    final ok = await motor.ouvir(
+      onTexto: (texto, fim) {
+        if (!mounted) return;
+        if (texto.isNotEmpty) _definir(texto);
+        if (fim) {
+          setState(() => _ouvindo = false);
+          _debounce?.cancel();
+          _buscar(texto);
+        }
+      },
+      onParou: () {
+        if (mounted && _ouvindo) setState(() => _ouvindo = false);
+      },
+    );
+    if (!ok && mounted) {
+      setState(() => _ouvindo = false);
+      await _conferirVoz(); // negada de vez: o ícone some
+    }
+  }
 
   @override
   void dispose() {
+    if (_ouvindo) ref.read(motorVozProvider).parar();
     _debounce?.cancel();
     _ctrl.dispose();
     super.dispose();
@@ -125,6 +170,9 @@ class _BuscaScreenState extends ConsumerState<BuscaScreen> {
     return BuscaView(
       tv: tv,
       escopo: escopo,
+      vozDisponivel: _vozDisponivel,
+      ouvindo: _ouvindo,
+      onVoz: _voz,
       controller: _ctrl,
       resultado: _resultado,
       buscando: _buscando,
@@ -163,6 +211,9 @@ class BuscaView extends StatelessWidget {
     required this.controller,
     this.tv = false,
     this.escopo = EscopoBusca.geral,
+    this.vozDisponivel = false,
+    this.ouvindo = false,
+    this.onVoz,
     this.resultado,
     this.buscando = false,
     this.favFilmes = const {},
@@ -186,6 +237,11 @@ class BuscaView extends StatelessWidget {
   final TextEditingController controller;
   final bool tv;
   final EscopoBusca escopo;
+
+  /// O ícone do microfone só aparece quando o reconhecimento de voz funciona.
+  final bool vozDisponivel;
+  final bool ouvindo;
+  final VoidCallback? onVoz;
   final ResultadoBusca? resultado;
   final bool buscando;
   final Set<String> favFilmes;
@@ -310,7 +366,17 @@ class BuscaView extends StatelessWidget {
           VnHeader(titulo: 'Buscar', onPerfil: onPerfil),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: VnEsp.lateralCel),
-            child: _CaixaBusca(controller: controller, dica: escopo.dica, buscando: buscando, onMudou: onMudou, onBuscar: onBuscar, editavel: true),
+            child: _CaixaBusca(
+              controller: controller,
+              dica: escopo.dica,
+              buscando: buscando,
+              voz: vozDisponivel,
+              ouvindo: ouvindo,
+              onVoz: onVoz,
+              onMudou: onMudou,
+              onBuscar: onBuscar,
+              editavel: true,
+            ),
           ),
           const SizedBox(height: 18),
           Padding(
@@ -335,7 +401,17 @@ class BuscaView extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _CaixaBusca(controller: controller, dica: escopo.dica, buscando: buscando, onMudou: onMudou, onBuscar: onBuscar, editavel: false),
+                      _CaixaBusca(
+                        controller: controller,
+                        dica: escopo.dica,
+                        buscando: buscando,
+                        voz: vozDisponivel,
+                        ouvindo: ouvindo,
+                        onVoz: onVoz,
+                        onMudou: onMudou,
+                        onBuscar: onBuscar,
+                        editavel: false,
+                      ),
                       const SizedBox(height: 16),
                       _TecladoTv(controller: controller, onMudou: onMudou),
                     ],
@@ -355,9 +431,22 @@ class BuscaView extends StatelessWidget {
 /// `.s-box` — caixa de busca (no celular, campo de texto; na TV, só exibe o
 /// texto digitado no teclado da tela, com o cursor piscando).
 class _CaixaBusca extends StatelessWidget {
-  const _CaixaBusca({required this.controller, required this.editavel, this.dica = 'Canais, filmes, séries…', this.buscando = false, this.onMudou, this.onBuscar});
+  const _CaixaBusca({
+    required this.controller,
+    required this.editavel,
+    this.dica = 'Canais, filmes, séries…',
+    this.buscando = false,
+    this.voz = false,
+    this.ouvindo = false,
+    this.onVoz,
+    this.onMudou,
+    this.onBuscar,
+  });
   final TextEditingController controller;
   final String dica;
+  final bool voz;
+  final bool ouvindo;
+  final VoidCallback? onVoz;
   final bool editavel;
   final bool buscando;
   final ValueChanged<String>? onMudou;
@@ -417,14 +506,31 @@ class _CaixaBusca extends StatelessWidget {
                     ),
                   ),
           ),
-          if (buscando)
+          // Ouvindo: cor de destaque e o `pulse` do protótipo (1 s).
+          if (voz && ouvindo)
+            _BotaoMic(onTap: onVoz, child: VnPulso(duracao: VnAnim.pulsoCursor, child: Icon(Icons.mic_rounded, size: 20, color: acc)))
+          else if (buscando)
             const VnGiro(tamanho: 18, espessura: 2)
-          else
-            const Icon(Icons.mic_none_rounded, size: 20, color: VnCor.tx),
+          else if (voz)
+            _BotaoMic(onTap: onVoz, child: const Icon(Icons.mic_none_rounded, size: 20, color: VnCor.tx)),
         ],
       ),
     );
   }
+}
+
+/// Ícone `mic` da caixa: toque (celular) ou OK do controle (TV, com o anel de foco).
+class _BotaoMic extends StatelessWidget {
+  const _BotaoMic({required this.child, this.onTap});
+  final Widget child;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        label: 'Buscar por voz',
+        child: VnFoco(raio: 10, onTap: onTap, child: child),
+      );
 }
 
 /// `.kb` — teclado na tela para o controle remoto (7 colunas).
