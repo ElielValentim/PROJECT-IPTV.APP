@@ -25,7 +25,9 @@ import '../../data/local/preferences.dart';
 import '../../data/supabase/presenca_controller.dart';
 import '../../router/rotas.dart';
 import '../listas/listas_controller.dart';
+import 'diagnostico_player.dart';
 import 'item_reproducao.dart';
+import 'regra_reconexao.dart';
 import 'logica_vod.dart';
 import 'widgets_vod.dart';
 
@@ -42,7 +44,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   late final PresencaController _presenca;
   bool _viuPrimeiroQuadro = false;
 
-  static const _maxTentativas = 5;
+  int get _maxTentativas => RegraReconexao.maxTentativas(aoVivo: _item.aoVivo);
 
   late final Player _player;
   late final VideoController _video;
@@ -78,6 +80,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   // Reconexão / travamento
   int _tentativas = 0;
+  /// Posição em que o player foi reaberto na última reconexão.
+  Duration _reabertoEm = Duration.zero;
   Timer? _timerReconexao;
   DateTime? _bufferDesde;
   DateTime _ultimoAvanco = DateTime.now();
@@ -162,6 +166,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _player = Player(
       configuration: PlayerConfiguration(
         title: 'VNEXUS TV',
+        // Avisos e erros do mpv/FFmpeg vão para o logcat (mascarados) para diagnóstico.
+        logLevel: MPVLogLevel.warn,
         bufferSize: cfg.buffer.megas * 1024 * 1024,
         protocolWhitelist: const [
           'udp',
@@ -224,7 +230,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         if (v != _ultimaPosicao) {
           _ultimaPosicao = v;
           _ultimoAvanco = DateTime.now();
-          if (_tentativas > 0 && v > Duration.zero) {
+          if (_tentativas > 0 && RegraReconexao.recuperou(posicao: v, reabertoEm: _reabertoEm)) {
             _tentativas = 0;
             _mostrarAviso(null);
           }
@@ -254,9 +260,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       }),
       s.track.listen((v) => setState(() => _faixaAtual = v)),
       s.error.listen((e) {
-        debugPrint('Player: erro de reprodução');
+        debugPrint('Player: erro de reprodução: ${mascararTexto(e)}');
         _erroEm = DateTime.now();
       }),
+      // Mensagens do mpv/FFmpeg (aviso ou pior), sem credenciais, para o logcat.
+      s.log.listen((l) => debugPrint('Player[mpv ${l.prefix}] ${l.level}: ${mascararTexto(l.text.trim())}')),
       s.completed.listen((fim) {
         if (!fim) return;
         if (_item.aoVivo) {
@@ -395,6 +403,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       setState(() => _erroFinal = 'Endereço de reprodução inválido.');
       return;
     }
+    _reabertoEm = inicio ?? Duration.zero;
+    debugPrint('Player: abrindo ${i.tipo.name} ${mascararUrl(url)}${alternativa ? ' (formato alternativo)' : ''}');
     try {
       await _player.open(Media(url, httpHeaders: _cabecalhos(i), start: inicio));
     } catch (_) {
@@ -447,6 +457,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   /// outro formato no Xtream (.ts ↔ .m3u8).
   void _reconectar({required String motivo}) {
     if (!mounted || _timerReconexao != null) return;
+    debugPrint('Player: reconectar ($motivo), tentativa ${_tentativas + 1}/$_maxTentativas');
     _erroEm = null;
     _bufferDesde = null;
     if (_tentativas >= _maxTentativas) {
@@ -457,8 +468,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         return;
       }
       _player.stop();
+      debugPrint('Player: desistiu depois de $_maxTentativas tentativas ($motivo)');
       setState(
-        () => _erroFinal = 'Não foi possível reproduzir. O canal pode estar fora do ar ou a sua internet instável.',
+        () => _erroFinal = _item.aoVivo
+            ? 'Não foi possível reproduzir. O canal pode estar fora do ar ou a sua internet instável.'
+            // Fora do protótipo (não há texto para conteúdo indisponível): DECISOES.
+            : 'Não foi possível abrir este título. Ele pode estar indisponível na sua lista ou a sua internet instável.',
       );
       _mostrarAviso(null);
       return;
@@ -467,6 +482,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _tentativas++;
     _mostrarAviso('Reconectando… ($_tentativas/$_maxTentativas)', fixo: true);
     final posicao = _item.aoVivo ? null : _posicao;
+    _reabertoEm = posicao ?? Duration.zero;
     _timerReconexao = Timer(espera, () async {
       _timerReconexao = null;
       if (!mounted) return;
