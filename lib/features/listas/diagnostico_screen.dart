@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/device/device_profile.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/vn_binding.dart';
 import '../../core/versao.dart';
 import '../../core/widgets/comuns.dart';
 import '../../core/widgets/vn/vn.dart';
@@ -114,7 +115,7 @@ class _DiagnosticoScreenState extends ConsumerState<DiagnosticoScreen> {
                     onPressed: r == null
                         ? null
                         : () async {
-                            await Clipboard.setData(ClipboardData(text: r.texto));
+                            await Clipboard.setData(ClipboardData(text: '${r.texto}\n${linhaAnimacoesDoSistema()}'));
                             if (context.mounted) mostrarMensagem(context, 'Relatório copiado (usuário e senha mascarados).');
                           },
                     icon: const Icon(Icons.copy_rounded),

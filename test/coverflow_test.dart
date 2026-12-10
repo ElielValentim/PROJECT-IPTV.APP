@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vnexus_tv/core/theme/app_colors.dart';
 import 'package:vnexus_tv/core/theme/app_theme.dart';
@@ -46,5 +47,51 @@ void main() {
     await t.pump(VnAnim.coverflow);
     expect(find.text('Beta'), findsWidgets);
     expect(t.getTopLeft(find.text('Continuar assistindo')).dy, y0);
+  });
+
+  /// Posição X (translateX) do cartão [k] agora.
+  double xDo(WidgetTester t, int k) => t
+      .widget<Transform>(find.descendant(of: find.byKey(ValueKey<int>(k)), matching: find.byType(Transform)).first)
+      .transform
+      .getTranslation()
+      .x;
+
+  testWidgets('carrossel: com "Remover animações" do sistema a troca ainda leva 550 ms', (t) async {
+    // O que o Android liga com "Remover animações" / escala de animação desligada.
+    debugSemanticsDisableAnimations = true;
+    try {
+      await t.pumpWidget(_app(_itens));
+      final passo = xDo(t, 1); // "Beta" está à direita
+      expect(passo, greaterThan(0));
+      await t.pump(VnAnim.autoCoverflow); // começa a troca
+      await t.pump(const Duration(milliseconds: 100));
+      final x100 = xDo(t, 1);
+      await t.pump(const Duration(milliseconds: 175)); // 275 ms: metade do tempo
+      final x275 = xDo(t, 1);
+      // Sem a correção, 550 ms viravam ~27 ms e aqui o cartão já estaria no centro.
+      expect(x100, inExclusiveRange(0.0, passo));
+      expect(x275, inExclusiveRange(0.0, x100));
+      expect(x275, greaterThan(0.5)); // ainda não chegou
+      await t.pump(const Duration(milliseconds: 275)); // 550 ms
+      expect(xDo(t, 1).abs(), lessThan(0.5));
+    } finally {
+      debugSemanticsDisableAnimations = null;
+    }
+  });
+
+  testWidgets('carrossel: com 7 filmes, o cartão escondido não é recriado ao entrar em cena', (t) async {
+    final sete = [for (var i = 0; i < 7; i++) VnDestaque(id: '$i', titulo: 'Filme $i')];
+    await t.pumpWidget(_app(sete));
+    // Com o central em 0, o "Filme 3" (+3) está invisível; depois da troca ele vai para +2.
+    final antes = _imagemDe(t, 'Filme 3');
+    await t.pump(VnAnim.autoCoverflow);
+    await t.pump(VnAnim.coverflow);
+    expect(identical(_imagemDe(t, 'Filme 3'), antes), isTrue);
+  });
+
+  test('controles de animação do app ignoram o encurtamento do sistema', () {
+    final c = vnControlador(const TestVSync(), duracao: VnAnim.coverflow);
+    expect(c.animationBehavior, AnimationBehavior.preserve);
+    c.dispose();
   });
 }

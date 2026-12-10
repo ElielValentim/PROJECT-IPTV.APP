@@ -13,12 +13,15 @@ import 'core/device/device_profile.dart';
 import 'core/device/orientacao.dart';
 import 'core/env.dart';
 import 'core/theme/app_colors.dart';
+import 'core/vn_binding.dart';
 import 'data/local/preferencias_vod.dart';
 import 'data/local/preferences.dart';
 import 'data/rede/texto_utf8.dart';
 
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  // Animações nunca encurtadas pelo "Remover animações" do sistema (DECISOES).
+  VnBinding.ensureInitialized();
+  debugPrint(linhaAnimacoesDoSistema());
 
   // Erros inesperados vão para o log (sem dados sensíveis) e não derrubam o app.
   FlutterError.onError = (details) {

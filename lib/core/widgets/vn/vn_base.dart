@@ -259,6 +259,14 @@ class VnArte extends StatelessWidget {
 }
 
 /// Capa real da lista; se faltar ou falhar, a arte gerada (com título).
+/// Provedor da imagem de rede igual ao que o [VnImagem] monta (para `precacheImage`).
+/// `null` quando não é URL http(s) (aí o [VnImagem] mostra a arte).
+ImageProvider? vnProvedorImagem(String? url, int larguraCache) {
+  final u = url?.trim() ?? '';
+  if (u.isEmpty || !(u.startsWith('http://') || u.startsWith('https://'))) return null;
+  return ResizeImage.resizeIfNeeded(larguraCache, null, CachedNetworkImageProvider(u));
+}
+
 class VnImagem extends StatelessWidget {
   const VnImagem({
     super.key,

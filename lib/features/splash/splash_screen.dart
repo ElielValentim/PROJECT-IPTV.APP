@@ -114,7 +114,7 @@ class _LogoPop extends StatefulWidget {
 }
 
 class _LogoPopState extends State<_LogoPop> with SingleTickerProviderStateMixin {
-  late final AnimationController _a = AnimationController(vsync: this, duration: VnAnim.splashPop)..forward();
+  late final AnimationController _a = vnControlador(this, duracao: VnAnim.splashPop)..forward();
   late final Animation<double> _c = CurvedAnimation(parent: _a, curve: VnAnim.curvaMarca);
 
   @override

@@ -9,6 +9,16 @@ import 'vn_base.dart';
 /// Movimentos do protótipo que não são de um componente só
 /// (keyframes `pulse`, `spin`, `ld`, `kb`, `sh`, `din`, `pop` e o `.toast`).
 
+/// Controle de animação do app: **sempre** com [AnimationBehavior.preserve].
+///
+/// Com "Remover animações" (Acessibilidade), escala de animação desligada ou
+/// alguns modos de economia, o Android liga `disableAnimations` e o Flutter
+/// encurta todo controle `normal` para 5% do tempo (os 550 ms do carrossel
+/// viravam um quadro). Quem reduz movimento é a opção "Reduzir animações" do
+/// próprio app, que só tira desfoque e nunca muda tempos (DECISOES).
+AnimationController vnControlador(TickerProvider vsync, {Duration? duracao, double valor = 0}) =>
+    AnimationController(vsync: vsync, duration: duracao, value: valor, animationBehavior: AnimationBehavior.preserve);
+
 // ---------------------------------------------------------------------------
 // pulse — `@keyframes pulse{50%{opacity:.25}}` (curva `ease` em cada metade)
 // ---------------------------------------------------------------------------
@@ -30,7 +40,7 @@ class VnPulso extends StatefulWidget {
 }
 
 class _VnPulsoState extends State<VnPulso> with SingleTickerProviderStateMixin {
-  late final AnimationController _a = AnimationController(vsync: this, duration: widget.duracao)..repeat();
+  late final AnimationController _a = vnControlador(this, duracao: widget.duracao)..repeat();
 
   @override
   void dispose() {
@@ -63,7 +73,7 @@ class VnGiro extends StatefulWidget {
 }
 
 class _VnGiroState extends State<VnGiro> with SingleTickerProviderStateMixin {
-  late final AnimationController _a = AnimationController(vsync: this, duration: VnAnim.giro)..repeat();
+  late final AnimationController _a = vnControlador(this, duracao: VnAnim.giro)..repeat();
 
   @override
   void dispose() {
@@ -144,7 +154,7 @@ class VnBarraCarregando extends StatefulWidget {
 }
 
 class _VnBarraCarregandoState extends State<VnBarraCarregando> with SingleTickerProviderStateMixin {
-  late final AnimationController _a = AnimationController(vsync: this, duration: VnAnim.splashBarra)..repeat();
+  late final AnimationController _a = vnControlador(this, duracao: VnAnim.splashBarra)..repeat();
 
   @override
   void dispose() {
@@ -256,8 +266,8 @@ class VnVideoFalso extends StatefulWidget {
 }
 
 class _VnVideoFalsoState extends State<VnVideoFalso> with TickerProviderStateMixin {
-  late final AnimationController _kb = AnimationController(vsync: this, duration: VnAnim.kenBurns);
-  late final AnimationController _sh = AnimationController(vsync: this, duration: VnAnim.brilho);
+  late final AnimationController _kb = vnControlador(this, duracao: VnAnim.kenBurns);
+  late final AnimationController _sh = vnControlador(this, duracao: VnAnim.brilho);
 
   @override
   void initState() {
@@ -352,7 +362,7 @@ class VnEntradaDireita extends StatefulWidget {
 }
 
 class _VnEntradaDireitaState extends State<VnEntradaDireita> with SingleTickerProviderStateMixin {
-  late final AnimationController _a = AnimationController(vsync: this, duration: widget.duracao)..forward();
+  late final AnimationController _a = vnControlador(this, duracao: widget.duracao)..forward();
   late final Animation<double> _c = CurvedAnimation(parent: _a, curve: Curves.ease);
 
   @override
@@ -387,7 +397,7 @@ class VnPop extends StatefulWidget {
 }
 
 class _VnPopState extends State<VnPop> with SingleTickerProviderStateMixin {
-  late final AnimationController _a = AnimationController(vsync: this, duration: widget.duracao)..forward();
+  late final AnimationController _a = vnControlador(this, duracao: widget.duracao)..forward();
   late final Animation<double> _c = CurvedAnimation(parent: _a, curve: widget.curva);
 
   @override

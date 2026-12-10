@@ -68,10 +68,7 @@ class _CartaoProximoEpisodioState extends State<CartaoProximoEpisodio> with Sing
     final c = widget.contagem;
     if (c != null && c > 0) {
       _anim =
-          AnimationController(
-              vsync: this,
-              duration: Duration(seconds: c),
-            )
+          vnControlador(this, duracao: Duration(seconds: c))
             ..addListener(() => setState(() {}))
             ..addStatusListener((s) {
               if (s == AnimationStatus.completed && !_disparou) {

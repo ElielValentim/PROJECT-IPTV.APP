@@ -60,6 +60,11 @@ android {
             isMinifyEnabled = false
             isShrinkResources = false
         }
+        // Versão de teste (`flutter build apk --profile`) com a mesma chave do release:
+        // instala por cima do app do aparelho sem apagar listas e login. Não vai para o painel.
+        maybeCreate("profile").apply {
+            if (keystorePropertiesFile.exists()) signingConfig = signingConfigs.getByName("release")
+        }
     }
 }
 

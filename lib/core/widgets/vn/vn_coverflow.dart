@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../../theme/vn_tokens.dart';
 import '../../tv/tv_keys.dart';
+import 'vn_animacoes.dart';
 import 'vn_base.dart';
 
 class VnDestaque {
@@ -57,6 +58,9 @@ class VnCoverflow extends StatefulWidget {
   final bool reduzirAnimacoes;
   final bool autoplay;
   final bool autofocus;
+
+  /// Largura (px) em que a capa é decodificada.
+  static const larguraCapa = 400;
 
   @override
   State<VnCoverflow> createState() => _VnCoverflowState();
@@ -129,7 +133,7 @@ int vnCfDesloc(int k, int i, int n) {
 }
 
 class _VnCoverflowState extends State<VnCoverflow> with SingleTickerProviderStateMixin {
-  late final AnimationController _anim = AnimationController(vsync: this, duration: VnAnim.coverflow);
+  late final AnimationController _anim = vnControlador(this, duracao: VnAnim.coverflow);
   int _i = 0; // `S.cfI`
   List<VnCfEstado> _de = const [];
   List<VnCfEstado> _para = const [];
@@ -169,11 +173,27 @@ class _VnCoverflowState extends State<VnCoverflow> with SingleTickerProviderStat
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _preCarregar();
+  }
+
+  @override
   void didUpdateWidget(VnCoverflow old) {
     super.didUpdateWidget(old);
     if (old.itens.length != widget.itens.length || old.tv != widget.tv) {
       _de = _para = _alvos();
       _anim.value = 1;
+    }
+    if (old.itens != widget.itens) _preCarregar();
+  }
+
+  /// Decodifica as capas dos 7 cartões já ao montar (mesmo provedor do [VnImagem]),
+  /// para nenhuma troca esperar imagem.
+  void _preCarregar() {
+    for (final it in _itens) {
+      final p = vnProvedorImagem(it.capa, VnCoverflow.larguraCapa);
+      if (p != null) precacheImage(p, context, onError: (_, _) {});
     }
   }
 
@@ -254,8 +274,9 @@ class _VnCoverflowState extends State<VnCoverflow> with SingleTickerProviderStat
               return Stack(
                 clipBehavior: Clip.none,
                 children: [
+                  // Os 7 cartões ficam sempre montados (o invisível só não pinta nem
+                  // recebe toque): entrar em cena não recria o cartão nem decodifica a capa.
                   for (final k in ordem)
-                    if (estados[k].opacidade > 0.001)
                       // Chave por cartão: a ordem (z-index) muda a cada troca e,
                       // sem ela, cada posição passava a mostrar outro filme (imagem
                       // resolvida de novo, fade do CachedNetworkImage, tranco).
@@ -265,7 +286,9 @@ class _VnCoverflowState extends State<VnCoverflow> with SingleTickerProviderStat
                         top: 10,
                         width: card.width,
                         height: card.height,
-                        child: Opacity(
+                        child: IgnorePointer(
+                          ignoring: estados[k].opacidade <= 0.001,
+                          child: Opacity(
                           opacity: estados[k].opacidade.clamp(0.0, 1.0),
                           child: Transform(
                             alignment: Alignment.center,
@@ -287,6 +310,7 @@ class _VnCoverflowState extends State<VnCoverflow> with SingleTickerProviderStat
                               ],
                             ),
                           ),
+                        ),
                         ),
                       ),
                 ],
@@ -402,7 +426,7 @@ class _CartaoCf extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(VnRaio.coverflow),
-        child: VnImagem(url: item.capa, nome: item.titulo, rotulo: item.rotulo, larguraCache: 400, tamanhoTitulo: 20),
+        child: VnImagem(url: item.capa, nome: item.titulo, rotulo: item.rotulo, larguraCache: VnCoverflow.larguraCapa, tamanhoTitulo: 20),
       ),
     );
     return RepaintBoundary(
