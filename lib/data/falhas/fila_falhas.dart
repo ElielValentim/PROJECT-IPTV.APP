@@ -1,15 +1,13 @@
 import 'dart:convert';
 
-import 'package:uuid/uuid.dart';
-
 import '../../features/player/diagnostico_player.dart';
 import 'classificacao_falha.dart';
 
-/// Um registro de falha de reprodução (só falhas; o que funciona não gera nada).
+/// Uma ocorrência de falha de reprodução (só falhas; o que funciona não gera nada).
+/// Sempre completa: o banco junta repetições e fica com os campos do último envio.
 /// Nada sensível: sem URL, servidor, usuário ou senha da lista.
 class RegistroFalha {
   RegistroFalha({
-    String? id,
     required this.ocorridoEm,
     required this.categoria,
     required this.codigo,
@@ -26,13 +24,8 @@ class RegistroFalha {
     required this.plataforma,
     required this.modeloAparelho,
     required this.versaoAndroid,
-    required this.aparelhoId,
-    this.repeticoes = 1,
-    this.enviadoRepeticoes = 0,
-  }) : id = id ?? const Uuid().v4();
-
-  /// Gerado no aparelho: a RPC usa para não duplicar (reenvio atualiza `repeticoes`).
-  final String id;
+    required this.deviceId,
+  });
 
   /// Hora do servidor estimada (decisão 13), em UTC.
   final DateTime ocorridoEm;
@@ -49,23 +42,18 @@ class RegistroFalha {
   final String? codecAudio;
   final int tentativas;
   final String versaoApp;
-  final String buildApp;
+  final int? buildApp;
 
   /// `android` ou `firetv`.
   final String plataforma;
   final String modeloAparelho;
   final String versaoAndroid;
-  final String aparelhoId;
-  int repeticoes;
 
-  /// Quantas repetições o painel já conhece (0 = nunca enviado).
-  int enviadoRepeticoes;
+  /// O mesmo `device_id` de `verificar_acesso`.
+  final String deviceId;
 
-  bool get pendente => enviadoRepeticoes != repeticoes;
-
-  /// Dados da RPC `registrar_falha_reproducao(dados jsonb)` (pedido nº 3).
+  /// Campos do contrato (O-QUE-O-APP-PRECISA-LER §6), e só eles.
   Map<String, Object?> paraRpc() => {
-        'id': id,
         'ocorrido_em': ocorridoEm.toUtc().toIso8601String(),
         'categoria': categoria.name,
         'codigo': codigo,
@@ -77,23 +65,21 @@ class RegistroFalha {
         'codec_video': codecVideo,
         'codec_audio': codecAudio,
         'tentativas': tentativas,
-        'repeticoes': repeticoes,
         'versao_app': versaoApp,
         'build_app': buildApp,
         'plataforma': plataforma,
         'modelo_aparelho': modeloAparelho,
         'versao_android': versaoAndroid,
-        'aparelho_id': aparelhoId,
+        'device_id': deviceId,
       };
 
-  Map<String, Object?> paraJson() => {...paraRpc(), 'enviado_repeticoes': enviadoRepeticoes};
-
+  /// Lê também o formato antigo da fila (com `aparelho_id`, `repeticoes`,
+  /// `enviado_repeticoes` e `id`): vira uma ocorrência nova, sem o contador.
   static RegistroFalha deJson(Map<String, Object?> m) => RegistroFalha(
-        id: m['id'] as String?,
         ocorridoEm: DateTime.parse(m['ocorrido_em']! as String).toUtc(),
         categoria: CategoriaFalha.values.firstWhere((c) => c.name == m['categoria'], orElse: () => CategoriaFalha.indeterminado),
         codigo: (m['codigo'] as String?) ?? 'desconhecido',
-        detalhe: (m['detalhe'] as String?) ?? '',
+        detalhe: mascararDetalhe((m['detalhe'] as String?) ?? ''),
         tipoConteudo: (m['tipo_conteudo'] as String?) ?? '',
         titulo: (m['titulo'] as String?) ?? '',
         conteudoId: (m['conteudo_id'] as String?) ?? '',
@@ -102,23 +88,27 @@ class RegistroFalha {
         codecAudio: m['codec_audio'] as String?,
         tentativas: (m['tentativas'] as num?)?.toInt() ?? 0,
         versaoApp: (m['versao_app'] as String?) ?? '',
-        buildApp: (m['build_app'] as String?) ?? '',
+        buildApp: switch (m['build_app']) { final num n => n.toInt(), final String s => int.tryParse(s), _ => null },
         plataforma: (m['plataforma'] as String?) ?? 'android',
         modeloAparelho: (m['modelo_aparelho'] as String?) ?? '',
         versaoAndroid: (m['versao_android'] as String?) ?? '',
-        aparelhoId: (m['aparelho_id'] as String?) ?? '',
-        repeticoes: (m['repeticoes'] as num?)?.toInt() ?? 1,
-        enviadoRepeticoes: (m['enviado_repeticoes'] as num?)?.toInt() ?? 0,
+        deviceId: (m['device_id'] as String?) ?? (m['aparelho_id'] as String?) ?? '',
       );
 }
 
+final _reUrl = RegExp(r'''[a-zA-Z][a-zA-Z0-9+.-]*://\S*''');
+final _reCampoSecreto = RegExp(r'(user(name)?|pass(word)?)\s*=\S*', caseSensitive: false);
+
 /// Detalhe para o painel: até 300 caracteres, sem URL e sem os [segredos]
-/// (servidor, usuário e senha da lista).
+/// (servidor, usuário e senha da lista). O banco anula o campo inteiro se
+/// achar `://`, `@` com `:`, `user=`, `pass=`…; por isso nem a URL mascarada
+/// fica: vira `[url]`.
 String mascararDetalhe(String texto, {Iterable<String> segredos = const []}) {
   var t = mascararTexto(texto);
   for (final s in segredos) {
     if (s.trim().length >= 3) t = t.replaceAll(s, '***');
   }
+  t = t.replaceAll(_reUrl, '[url]').replaceAll(_reCampoSecreto, '[dado]').replaceAll('@', ' ');
   t = t.replaceAll(RegExp(r'\s+'), ' ').trim();
   return t.length <= 300 ? t : '${t.substring(0, 299)}…';
 }
@@ -137,7 +127,7 @@ class ArmazemFalhasMemoria implements ArmazemFalhas {
   Future<void> gravar(String c) async => conteudo = c;
 }
 
-/// A RPC ainda não existe no banco (pedido nº 3) ou falhou: fica na fila.
+/// Sem login, sem rede ou erro do banco: a fila fica para a próxima vez.
 class RpcIndisponivel implements Exception {
   const RpcIndisponivel(this.motivo);
   final String motivo;
@@ -145,50 +135,47 @@ class RpcIndisponivel implements Exception {
   String toString() => 'RpcIndisponivel: $motivo';
 }
 
-/// Fila local das falhas dos últimos 15 dias.
+/// Fila local das falhas (uma ocorrência por item) dos últimos 15 dias.
 class FilaFalhas {
   FilaFalhas(this._armazem);
   final ArmazemFalhas _armazem;
 
   static const validade = Duration(days: 15);
-  static const maxPorDia = 50;
+  static const maxDiferentesPorDia = 50;
+  static const maxItens = 200;
+  static const tamanhoLote = 50;
 
   List<RegistroFalha>? _itens;
 
   Future<List<RegistroFalha>> itens() async {
     if (_itens != null) return _itens!;
+    final lista = <RegistroFalha>[];
     try {
       final bruto = await _armazem.ler();
-      final lista = bruto == null || bruto.isEmpty ? const [] : jsonDecode(bruto) as List;
-      _itens = [for (final m in lista) RegistroFalha.deJson(Map<String, Object?>.from(m as Map))];
-    } catch (_) {
-      _itens = [];
-    }
-    return _itens!;
+      for (final m in bruto == null || bruto.isEmpty ? const [] : jsonDecode(bruto) as List) {
+        try {
+          lista.add(RegistroFalha.deJson(Map<String, Object?>.from(m as Map)));
+        } catch (_) {}
+      }
+    } catch (_) {}
+    return _itens = lista;
   }
 
-  Future<void> _salvar() async => _armazem.gravar(jsonEncode([for (final r in _itens!) r.paraJson()]));
+  Future<void> _salvar() async => _armazem.gravar(jsonEncode([for (final r in _itens!) r.paraRpc()]));
 
   static String _dia(DateTime d) => d.toUtc().toIso8601String().substring(0, 10);
+  static String _chave(RegistroFalha r) => '${_dia(r.ocorridoEm)}|${r.tipoConteudo}|${r.conteudoId}|${r.codigo}';
 
-  /// Junta repetições: mesmo conteúdo + mesmo código no mesmo dia vira um registro
-  /// com contador. Falha de **internet** conta por código no dia, não por conteúdo
-  /// (trocar de canal sem rede não gera um registro por canal). No máximo 50
-  /// registros novos por dia. Devolve `false` quando descartou pelo limite.
+  /// Guarda a ocorrência. Não entra (devolve `false`) se a fila já tem 200
+  /// itens ou se é a 51ª falha diferente (conteúdo + código) do dia.
   Future<bool> adicionar(RegistroFalha novo) async {
     final lista = await itens();
     _limpar(lista, novo.ocorridoEm);
+    if (lista.length >= maxItens) return false;
     final dia = _dia(novo.ocorridoEm);
-    final internet = novo.categoria == CategoriaFalha.internet;
-    for (final r in lista) {
-      if (_dia(r.ocorridoEm) != dia || r.codigo != novo.codigo || r.categoria != novo.categoria) continue;
-      if (internet || (r.conteudoId == novo.conteudoId && r.tipoConteudo == novo.tipoConteudo)) {
-        r.repeticoes++;
-        await _salvar();
-        return true;
-      }
-    }
-    if (lista.where((r) => _dia(r.ocorridoEm) == dia).length >= maxPorDia) return false;
+    final chave = _chave(novo);
+    final doDia = {for (final r in lista) if (_dia(r.ocorridoEm) == dia) _chave(r)};
+    if (!doDia.contains(chave) && doDia.length >= maxDiferentesPorDia) return false;
     lista.add(novo);
     await _salvar();
     return true;
@@ -205,22 +192,26 @@ class FilaFalhas {
     if (lista.length != antes) await _salvar();
   }
 
-  /// Envia os pendentes pela [rpc]. Se ela não existir ou falhar, para e guarda
-  /// tudo para a próxima vez. Devolve quantos foram enviados.
-  Future<int> enviar(Future<void> Function(Map<String, Object?> dados) rpc, {required DateTime agora}) async {
+  /// Envia em lotes de até 50. Resposta com `ok: true` tira o lote inteiro da
+  /// fila (até os descartados); erro ou resposta sem `ok` para e guarda o resto.
+  /// Devolve quantos itens saíram da fila.
+  Future<int> enviar(Future<Object?> Function(List<Map<String, Object?>> lote) rpc, {required DateTime agora}) async {
     await limpar(agora);
+    final lista = await itens();
     var enviados = 0;
-    for (final r in List.of(await itens())) {
-      if (!r.pendente) continue;
+    while (lista.isNotEmpty) {
+      final lote = lista.take(tamanhoLote).toList();
+      Object? resposta;
       try {
-        await rpc(r.paraRpc());
+        resposta = await rpc([for (final r in lote) r.paraRpc()]);
       } catch (_) {
         break;
       }
-      r.enviadoRepeticoes = r.repeticoes;
-      enviados++;
+      if (resposta is! Map || resposta['ok'] != true) break;
+      lista.removeRange(0, lote.length);
+      enviados += lote.length;
+      await _salvar();
     }
-    if (enviados > 0) await _salvar();
     return enviados;
   }
 }

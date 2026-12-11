@@ -145,11 +145,11 @@ class FalhasController {
         codecAudio: codecAudio,
         tentativas: tentativas,
         versaoApp: AppVersao.versao,
-        buildApp: AppVersao.build,
+        buildApp: int.tryParse(AppVersao.build),
         plataforma: plataformaDaApi(perfil.plataforma),
         modeloAparelho: '${perfil.marca} ${perfil.modelo}'.trim(),
         versaoAndroid: await _android(),
-        aparelhoId: await _ref.read(deviceIdProvider.future),
+        deviceId: await _ref.read(deviceIdProvider.future),
       );
       await fila.adicionar(r);
       debugPrint('Falha de reprodução registrada: ${c.categoria.name}/${c.codigo} (${r.tipoConteudo} ${r.conteudoId})');
@@ -182,9 +182,12 @@ class FalhasController {
     _enviando = true;
     try {
       final sb = _ref.read(supabaseProvider);
-      final n = await fila.enviar((dados) async {
+      // Lote de até 50; a resposta `{ok, guardados, juntados, descartados}` decide se sai da fila.
+      final n = await fila.enviar((lote) async {
         if (sb == null || sb.auth.currentSession == null) throw const RpcIndisponivel('sem sessão');
-        await sb.rpc<void>(rpcRegistrarFalha, params: {'dados': dados}).timeout(const Duration(seconds: 10));
+        final r = await sb.rpc<dynamic>(rpcRegistrarFalha, params: {'dados': lote}).timeout(const Duration(seconds: 15));
+        if (r is Map) debugPrint('Falhas de reprodução: lote de ${lote.length} → guardados ${r['guardados']}, juntados ${r['juntados']}, descartados ${r['descartados']}');
+        return r;
       }, agora: _agora());
       if (n > 0) debugPrint('Falhas de reprodução enviadas: $n');
     } catch (_) {

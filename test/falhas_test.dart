@@ -26,11 +26,11 @@ RegistroFalha reg({
       extensao: 'mp4',
       tentativas: 2,
       versaoApp: '1.0.8',
-      buildApp: '9',
+      buildApp: 9,
       plataforma: 'android',
       modeloAparelho: 'POCO X6 Pro',
       versaoAndroid: '16 (SDK 36)',
-      aparelhoId: 'aparelho-teste',
+      deviceId: 'aparelho-teste',
     );
 
 void main() {
@@ -98,43 +98,60 @@ void main() {
       expect(d, isNot(contains('srv.exemplo')));
       expect(d, isNot(contains('joao')));
       expect(d, isNot(contains('s3nh4')));
-      expect(d, contains('12345.mp4'));
+      expect(d, contains('[url]'));
       expect(mascararDetalhe('x' * 1000).length, 300);
+    });
+
+    test('nada que faça o banco anular o campo: ://, @ com :, user=, pass=', () {
+      final d = mascararDetalhe('erro em rtmp://a:b@h/x · user=fulano&password=123 · ftp://x · e-mail a@b: c · PASS=9');
+      expect(d, isNot(contains('://')));
+      expect(d, isNot(contains('@')));
+      expect(RegExp(r'(user|pass|username|password)=', caseSensitive: false).hasMatch(d), isFalse);
     });
   });
 
-  group('Fila local', () {
-    test('mesma falha no mesmo dia vira um registro com contador', () async {
+  group('Fila local (contrato do painel)', () {
+    test('o item enviado tem exatamente os campos do contrato', () {
+      final m = reg().paraRpc();
+      expect(m.keys.toSet(), {
+        'ocorrido_em', 'categoria', 'codigo', 'detalhe', 'tipo_conteudo', 'titulo', 'conteudo_id', 'extensao', //
+        'codec_video', 'codec_audio', 'tentativas', 'versao_app', 'build_app', 'plataforma', 'modelo_aparelho',
+        'versao_android', 'device_id',
+      });
+      expect(m['device_id'], 'aparelho-teste');
+      expect(m['build_app'], isA<int>());
+      expect(m['ocorrido_em'], '2026-12-10T15:00:00.000Z');
+    });
+
+    test('cada ocorrência é um item completo (o banco junta e soma)', () async {
       final f = FilaFalhas(ArmazemFalhasMemoria());
       await f.adicionar(reg());
       await f.adicionar(reg(em: DateTime.utc(2026, 12, 10, 20)));
-      expect((await f.itens()).single.repeticoes, 2);
-      await f.adicionar(reg(conteudo: '999'));
-      await f.adicionar(reg(em: DateTime.utc(2026, 12, 11, 1)));
-      expect((await f.itens()).length, 3);
-    });
-
-    test('internet: uma vez por código no dia, mesmo trocando de canal', () async {
-      final f = FilaFalhas(ArmazemFalhasMemoria());
-      for (final canal in ['1', '2', '3']) {
-        await f.adicionar(reg(conteudo: canal, tipo: 'canal', cat: CategoriaFalha.internet, codigo: 'sem_rede'));
-      }
       final itens = await f.itens();
-      expect(itens.length, 1);
-      expect(itens.single.repeticoes, 3);
+      expect(itens.length, 2);
+      expect(itens.every((r) => r.titulo.isNotEmpty && r.deviceId.isNotEmpty), isTrue);
     });
 
-    test('no máximo 50 registros novos por dia', () async {
+    test('até 50 falhas diferentes por dia; repetição de uma delas ainda entra', () async {
       final f = FilaFalhas(ArmazemFalhasMemoria());
       for (var i = 0; i < 60; i++) {
         await f.adicionar(reg(conteudo: '$i'));
       }
       expect((await f.itens()).length, 50);
       expect(await f.adicionar(reg(conteudo: 'outro')), isFalse);
+      expect(await f.adicionar(reg(conteudo: '7')), isTrue);
       expect(await f.adicionar(reg(conteudo: 'outro', em: DateTime.utc(2026, 12, 11))), isTrue);
     });
 
-    test('apaga o que tem mais de 15 dias (também ao reabrir do armazém)', () async {
+    test('no máximo 200 itens na fila', () async {
+      final f = FilaFalhas(ArmazemFalhasMemoria());
+      for (var i = 0; i < 230; i++) {
+        await f.adicionar(reg(conteudo: '${i % 5}'));
+      }
+      expect((await f.itens()).length, 200);
+    });
+
+    test('item com 16 dias sai da fila (também ao reabrir do armazém)', () async {
       final a = ArmazemFalhasMemoria();
       final f = FilaFalhas(a);
       await f.adicionar(reg(em: DateTime.utc(2026, 11, 26)));
@@ -146,26 +163,67 @@ void main() {
       expect((jsonDecode(a.conteudo!) as List).length, 1);
     });
 
-    test('RPC ausente: fica na fila; quando existir, envia e reenvia só o que mudou', () async {
+    test('120 itens viram 3 lotes (50, 50, 20) e ok: true esvazia a fila', () async {
+      final f = FilaFalhas(ArmazemFalhasMemoria());
+      for (var i = 0; i < 120; i++) {
+        await f.adicionar(reg(conteudo: '${i % 40}'));
+      }
+      final lotes = <int>[];
+      final n = await f.enviar((lote) async {
+        lotes.add(lote.length);
+        return {'ok': true, 'guardados': lote.length, 'juntados': 0, 'descartados': 0};
+      }, agora: DateTime.utc(2026, 12, 10, 21));
+      expect(lotes, [50, 50, 20]);
+      expect(n, 120);
+      expect(await f.itens(), isEmpty);
+    });
+
+    test('ok: true tira até os descartados; erro ou resposta sem ok mantém', () async {
       final f = FilaFalhas(ArmazemFalhasMemoria());
       await f.adicionar(reg());
       await f.adicionar(reg(conteudo: '2'));
       final agora = DateTime.utc(2026, 12, 10, 21);
-      final n0 = await f.enviar((_) async => throw const RpcIndisponivel('PGRST202: função não existe'), agora: agora);
-      expect(n0, 0);
-      expect((await f.itens()).every((r) => r.pendente), isTrue);
+      expect(await f.enviar((_) async => throw const RpcIndisponivel('sem login'), agora: agora), 0);
+      expect((await f.itens()).length, 2);
+      expect(await f.enviar((_) async => {'ok': false}, agora: agora), 0);
+      expect(await f.enviar((_) async => null, agora: agora), 0);
+      expect((await f.itens()).length, 2);
+      expect(await f.enviar((_) async => {'ok': true, 'guardados': 0, 'juntados': 0, 'descartados': 2}, agora: agora), 2);
+      expect(await f.itens(), isEmpty);
+    });
 
-      final enviados = <Map<String, Object?>>[];
-      expect(await f.enviar((d) async => enviados.add(d), agora: agora), 2);
-      expect(enviados.first['categoria'], 'servidor');
-      expect(enviados.first['codigo'], 'http_404');
-      expect(enviados.first.keys, containsAll(['id', 'ocorrido_em', 'tipo_conteudo', 'aparelho_id', 'repeticoes', 'versao_android']));
-      expect(await f.enviar((d) async => enviados.add(d), agora: agora), 0);
+    test('erro no 2º lote mantém o 2º e o 3º na fila', () async {
+      final f = FilaFalhas(ArmazemFalhasMemoria());
+      for (var i = 0; i < 120; i++) {
+        await f.adicionar(reg(conteudo: '${i % 40}'));
+      }
+      var chamadas = 0;
+      final n = await f.enviar((lote) async {
+        if (++chamadas == 2) throw const RpcIndisponivel('rede');
+        return {'ok': true};
+      }, agora: DateTime.utc(2026, 12, 10, 21));
+      expect(n, 50);
+      expect((await f.itens()).length, 70);
+    });
 
-      await f.adicionar(reg()); // repetiu: reenvia com o contador novo (mesmo id)
-      expect(await f.enviar((d) async => enviados.add(d), agora: agora), 1);
-      expect(enviados.last['repeticoes'], 2);
-      expect(enviados.last['id'], enviados.first['id']);
+    test('fila antiga: vira um item por registro, sem o contador, com device_id', () async {
+      final a = ArmazemFalhasMemoria()
+        ..conteudo = jsonEncode([
+          {
+            'id': 'x1', 'ocorrido_em': '2026-12-10T15:00:00.000Z', 'categoria': 'servidor', 'codigo': 'http_404', //
+            'detalhe': 'HTTP 404 · http://***/movie/***/***/1.mp4', 'tipo_conteudo': 'filme', 'titulo': 'T',
+            'conteudo_id': '1', 'tentativas': 2, 'repeticoes': 3, 'enviado_repeticoes': 0, 'versao_app': '1.0.8',
+            'build_app': '9', 'plataforma': 'android', 'modelo_aparelho': 'M', 'versao_android': '16',
+            'aparelho_id': 'dev-antigo',
+          },
+        ]);
+      final itens = await FilaFalhas(a).itens();
+      expect(itens.length, 1);
+      final m = itens.single.paraRpc();
+      expect(m['device_id'], 'dev-antigo');
+      expect(m['build_app'], 9);
+      expect(m.containsKey('repeticoes'), isFalse);
+      expect(m['detalhe'] as String, isNot(contains('://')));
     });
   });
 }
