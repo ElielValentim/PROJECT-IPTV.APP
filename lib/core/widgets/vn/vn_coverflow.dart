@@ -273,6 +273,8 @@ class _VnCoverflowState extends State<VnCoverflow> with SingleTickerProviderStat
     if (e is! KeyDownEvent && e is! KeyRepeatEvent) return KeyEventResult.ignored;
     final k = e.logicalKey;
     if (k == LogicalKeyboardKey.arrowLeft) {
+      // TV: no primeiro cartão a seta vai para o menu lateral (PROMPT L, FocoRailTv).
+      if (_atual == 0 && VnModo.ehTv(context)) return KeyEventResult.ignored;
       _ir(-1);
       return KeyEventResult.handled;
     }

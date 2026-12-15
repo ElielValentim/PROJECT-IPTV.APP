@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/device/device_profile.dart';
+import '../../core/tv/foco_rail.dart';
 import '../../core/widgets/vn/vn.dart';
 import '../../router/rotas.dart';
 import '../avisos/avisos.dart';
@@ -104,16 +105,16 @@ class AppShell extends ConsumerWidget {
       return Scaffold(
         backgroundColor: VnCor.app,
         body: VnFundo(
-          child: Row(
-            children: [
-              VnRail(
-                itens: [for (final m in _menuTv) m.nav],
-                selecionado: _indice(_menuTv),
-                onSelecionar: (i) => context.go(_menuTv[i].rota),
-                onPerfil: () => context.go(Rotas.config),
-              ),
-              Expanded(child: FocusTraversalGroup(child: corpo)),
-            ],
+          // Setas entre o menu lateral e o conteúdo (o conteúdo fica num
+          // Navigator aninhado, com FocusScope próprio): DECISOES 56.
+          child: FocoRailTv(
+            rail: VnRail(
+              itens: [for (final m in _menuTv) m.nav],
+              selecionado: _indice(_menuTv),
+              onSelecionar: (i) => context.go(_menuTv[i].rota),
+              onPerfil: () => context.go(Rotas.config),
+            ),
+            conteudo: FocusTraversalGroup(child: corpo),
           ),
         ),
       );
