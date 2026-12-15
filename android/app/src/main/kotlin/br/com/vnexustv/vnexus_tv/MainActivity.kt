@@ -30,6 +30,20 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        // device_id estável (PROMPT K): ANDROID_ID, que sobrevive a reinstalar o app.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "br.com.vnexustv/aparelho")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "androidId" -> result.success(
+                        try {
+                            Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)
+                        } catch (e: Exception) {
+                            null
+                        }
+                    )
+                    else -> result.notImplemented()
+                }
+            }
         // Microfone da busca: saber, sem pedir permissão, se o reconhecimento de voz
         // existe no aparelho e se a permissão foi negada de vez.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "br.com.vnexustv/voz")

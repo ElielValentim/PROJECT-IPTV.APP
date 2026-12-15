@@ -9,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/device/device_profile.dart';
 import '../local/armazenamento_seguro.dart';
+import '../local/id_aparelho.dart';
 import '../local/preferences.dart';
 import 'auth_repository.dart';
 import 'modelos_acesso.dart';
@@ -118,6 +119,8 @@ class AcessoController extends Notifier<EstadoAcesso>
 
     _pararConfigSemSessao();
     try {
+      final resolucao = await ref.read(resolucaoDeviceIdProvider.future);
+      if (resolucao.migracaoPendente) await _migrarDeviceId(sb, resolucao);
       final deviceId = await ref.read(deviceIdProvider.future);
       await _registrarAparelho(sb, sessao.user.id, deviceId, perfil);
       final r = await sb
@@ -175,6 +178,22 @@ class AcessoController extends Notifier<EstadoAcesso>
         s.contains('failed host lookup') ||
         s.contains('connection') ||
         s.contains('network');
+  }
+
+  /// Item 1 do PROMPT K: troca no servidor o UUID antigo pelo id do ANDROID_ID,
+  /// uma vez. Sem a RPC (pedido nº 5) ou com erro, segue com o antigo e tenta na
+  /// próxima abertura.
+  Future<void> _migrarDeviceId(SupabaseClient sb, ResolucaoId r) async {
+    try {
+      await sb.rpc('migrar_device_id', params: {'p_antigo': r.id, 'p_novo': r.migrarPara}).timeout(_timeout);
+      final prefs = ref.read(sharedPrefsProvider);
+      await prefs.setString(chaveDeviceIdMigrado, r.migrarPara!);
+      await guardarDeviceId(ref.read(armazenamentoSeguroProvider), prefs, r.migrarPara!);
+      ref.invalidate(resolucaoDeviceIdProvider);
+      debugPrint('Aparelho: device_id migrado para o id do Android');
+    } catch (e) {
+      debugPrint('Aparelho: migração do device_id adiada (${e.runtimeType})');
+    }
   }
 
   Future<void> _registrarAparelho(
