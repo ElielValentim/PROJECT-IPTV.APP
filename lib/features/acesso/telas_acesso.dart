@@ -182,17 +182,13 @@ class LimiteTelasScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final estado = ref.watch(acessoProvider);
     final info = estado.info;
-    final desativado = estado.decisao == DecisaoAcesso.aparelhoDesativado;
     return LayoutAcesso(
-      icone: desativado ? Icons.phonelink_erase_rounded : Icons.devices_rounded,
-      titulo: desativado ? 'Aparelho desconectado' : 'Limite de telas atingido',
-      mensagem: desativado
-          ? 'Este aparelho foi desconectado pelo administrador. Fale com o '
-                'suporte para liberar de novo.'
-          : 'O seu plano permite ${info?.telasPermitidas ?? 1} '
-                '${(info?.telasPermitidas ?? 1) == 1 ? 'tela' : 'telas'} e já existem '
-                '${info?.aparelhosAtivos ?? 0} aparelhos ativos. Peça ao suporte para '
-                'desconectar um aparelho ou aumentar o plano.',
+      icone: Icons.devices_rounded,
+      titulo: 'Limite de telas atingido',
+      mensagem: 'O seu plano permite ${info?.telasPermitidas ?? 1} '
+          '${(info?.telasPermitidas ?? 1) == 1 ? 'tela' : 'telas'} e já existem '
+          '${info?.aparelhosAtivos ?? 0} aparelhos ativos. Peça ao suporte para '
+          'desconectar um aparelho ou aumentar o plano.',
       mensagemWhatsapp:
           'Olá! Atingi o limite de telas no VNEXUS TV. Usuário: ${info?.usuario ?? ''}',
       filhos: [

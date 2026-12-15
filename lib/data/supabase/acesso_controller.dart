@@ -53,6 +53,7 @@ class AcessoController extends Notifier<EstadoAcesso>
   /// `aparelhos.id` deste aparelho (para reconhecer o DELETE no tempo real).
   String? _meuAparelhoId;
   String? _deviceIdAtual;
+  final _registro = RegistroAparelho();
 
   SupabaseClient? get _sb => ref.read(supabaseProvider);
 
@@ -154,6 +155,7 @@ class AcessoController extends Notifier<EstadoAcesso>
         await contaRemovida();
         return;
       }
+      if (info.aparelhoId != null) _meuAparelhoId = info.aparelhoId;
       if (RegraAparelho.foiRemovido(
         uid: uid,
         registradoPara: registradoPara,
@@ -231,9 +233,11 @@ class AcessoController extends Notifier<EstadoAcesso>
     }
   }
 
-  /// Atualiza a linha deste aparelho. Insere só se [podeInserir] (depois de um
-  /// login, ou enquanto o aparelho nunca foi visto registrado para este usuário):
-  /// assim uma remoção pelo cliente ou pelo admin não é desfeita.
+  /// Registra este aparelho (PROMPT K2). Com [podeInserir] (depois de um login,
+  /// ou enquanto o aparelho nunca foi visto registrado para este usuário) usa a
+  /// RPC `registrar_aparelho`; sem a RPC no banco, update + insert direto. Nas
+  /// verificações comuns só atualiza: uma remoção pelo cliente ou pelo admin
+  /// nunca é desfeita.
   Future<void> _registrarAparelho(
     SupabaseClient sb,
     String uid,
@@ -244,33 +248,48 @@ class AcessoController extends Notifier<EstadoAcesso>
     final prefs = ref.read(sharedPrefsProvider);
     final nome = prefs.getString('aparelho.nome') ?? perfil.nomeSugerido;
     try {
-      final atualizados = await sb
-          .from('aparelhos')
-          .update({
-            'nome': nome,
-            'ultimo_acesso': DateTime.now().toUtc().toIso8601String(),
-            'versao_app': perfil.versaoApp,
-          })
-          .eq('usuario_id', uid)
-          .eq('device_id', deviceId)
-          .select('id')
-          .timeout(_timeout);
-      if (atualizados.isNotEmpty) _meuAparelhoId = atualizados.first['id']?.toString();
-      if (atualizados.isEmpty && podeInserir) {
-        final inseridos = await sb
-            .from('aparelhos')
-            .insert({
-              'usuario_id': uid,
-              'device_id': deviceId,
-              'nome': nome,
-              'plataforma': perfil.plataforma,
-              'modelo': perfil.modelo,
-              'versao_app': perfil.versaoApp,
-            })
-            .select('id')
-            .timeout(_timeout);
-        if (inseridos.isNotEmpty) _meuAparelhoId = inseridos.first['id']?.toString();
-      }
+      final r = await _registro.registrar(
+        podeInserir: podeInserir,
+        rpc: () => sb.rpc('registrar_aparelho', params: {
+          'p_device_id': deviceId,
+          'p_nome': nome,
+          'p_plataforma': perfil.plataforma,
+          'p_modelo': perfil.modelo,
+          'p_versao_app': perfil.versaoApp,
+        }).timeout(_timeout),
+        direto: ({required bool inserir}) async {
+          final atualizados = await sb
+              .from('aparelhos')
+              .update({
+                'nome': nome,
+                'ultimo_acesso': DateTime.now().toUtc().toIso8601String(),
+                'versao_app': perfil.versaoApp,
+              })
+              .eq('usuario_id', uid)
+              .eq('device_id', deviceId)
+              .select('id')
+              .timeout(_timeout);
+          if (atualizados.isNotEmpty) return atualizados.first['id']?.toString();
+          if (!inserir) return null;
+          final inseridos = await sb
+              .from('aparelhos')
+              .insert({
+                'usuario_id': uid,
+                'device_id': deviceId,
+                'nome': nome,
+                'plataforma': perfil.plataforma,
+                'modelo': perfil.modelo,
+                'versao_app': perfil.versaoApp,
+              })
+              .select('id')
+              .timeout(_timeout);
+          return inseridos.isNotEmpty ? inseridos.first['id']?.toString() : null;
+        },
+      );
+      if (r.aparelhoId != null) _meuAparelhoId = r.aparelhoId;
+      if (r.motivo != null) debugPrint('Registro do aparelho recusado: ${r.motivo}');
+      // Sem vaga: o verificar_acesso a seguir leva à tela de limite de telas.
+      if (r.limite) debugPrint('Aparelho: sem tela livre no plano');
     } catch (e) {
       if (_ehErroDeRede(e)) rethrow;
       debugPrint('Registro do aparelho falhou: ${e.runtimeType}');
@@ -492,28 +511,13 @@ class AcessoController extends Notifier<EstadoAcesso>
   Future<void> _limparCache() =>
       ref.read(sharedPrefsProvider).remove(_chaveCache);
 
-  /// A RPC `remover_aparelho` (pedido nº 5) existe? Consulta uma vez por
-  /// abertura, com um id que não existe (não remove nada). `PGRST202` = não existe.
-  Future<bool> remocaoDisponivel() => _remocaoDisponivel ??= () async {
-        final sb = _sb;
-        if (sb == null || sb.auth.currentSession == null) return false;
-        try {
-          await sb.rpc('remover_aparelho', params: {'p_aparelho_id': '00000000-0000-0000-0000-000000000000'}).timeout(_timeout);
-          return true;
-        } on PostgrestException catch (e) {
-          return !RegraAparelho.funcaoInexistente(e.code, e.message);
-        } catch (_) {
-          _remocaoDisponivel = null; // rede: tenta de novo na próxima vez
-          return false;
-        }
-      }();
-  Future<bool>? _remocaoDisponivel;
-
   /// Desconecta um aparelho da conta. Se for este, sai da conta aqui na hora.
   Future<void> removerAparelho(String aparelhoId, {required bool atual}) async {
     final sb = _sb;
     if (sb == null) return;
-    await sb.rpc('remover_aparelho', params: {'p_aparelho_id': aparelhoId}).timeout(_timeout);
+    final r = await sb.rpc('remover_aparelho', params: {'p_aparelho_id': aparelhoId}).timeout(_timeout);
+    // {ok: false, motivo: 'nao_encontrado'}: já tinha saído da conta; segue igual.
+    if (r is Map && r['ok'] == false) debugPrint('Aparelho: remover_aparelho → ${r['motivo']}');
     if (atual) {
       await aparelhoRemovido();
     } else {
@@ -540,11 +544,6 @@ class AcessoController extends Notifier<EstadoAcesso>
 
 final acessoProvider = NotifierProvider<AcessoController, EstadoAcesso>(
   AcessoController.new,
-);
-
-/// A RPC `remover_aparelho` existe? Até existir, o botão "Desconectar" não aparece.
-final remocaoAparelhoDisponivelProvider = FutureProvider.autoDispose<bool>(
-  (ref) => ref.read(acessoProvider.notifier).remocaoDisponivel(),
 );
 
 /// Número de WhatsApp de suporte (`config_app.whatsapp_suporte` tem prioridade).

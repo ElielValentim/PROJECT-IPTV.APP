@@ -72,10 +72,6 @@ class RegrasAcesso {
         return estado(DecisaoAcesso.pendente);
     }
 
-    if (info.aparelhoRegistrado && !info.aparelhoAtivo) {
-      return estado(DecisaoAcesso.aparelhoDesativado);
-    }
-
     // Mensalidade: usa o status do servidor ou recalcula pela hora estimada do servidor.
     var status = info.statusMensalidade;
     int? dias;

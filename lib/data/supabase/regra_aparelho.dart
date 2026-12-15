@@ -1,3 +1,7 @@
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
+
+import 'modelos_acesso.dart';
+
 /// Quando o app registra o aparelho e quando entende que ele foi removido
 /// (PROMPT K, item 3). Sem provedores, para testar.
 class RegraAparelho {
@@ -34,5 +38,71 @@ class RegraAparelho {
   static bool funcaoInexistente(String? codigo, String mensagem) {
     final m = mensagem.toLowerCase();
     return codigo == 'PGRST202' || codigo == '42883' || m.contains('could not find the function') || (m.contains('function') && m.contains('does not exist'));
+  }
+
+  /// O botão "Desconectar" pode aparecer? Só quando o `verificar_acesso` traz o
+  /// `id` de cada aparelho (contrato do painel, prompt 10 dele): é sinal de que
+  /// a RPC `remover_aparelho` também existe.
+  static bool remocaoDisponivel(InfoAcesso? info) =>
+      info != null && info.aparelhos.isNotEmpty && info.aparelhos.every((a) => a.id != null);
+}
+
+/// Resultado do registro deste aparelho.
+class ResultadoRegistro {
+  const ResultadoRegistro({this.aparelhoId, this.limite = false, this.motivo, this.viaRpc = false});
+
+  /// `aparelhos.id` deste aparelho, quando o servidor devolveu.
+  final String? aparelhoId;
+
+  /// Sem vaga: `permitido: false` ou `motivo: 'limite_aparelhos'`. O app segue
+  /// para a tela de limite de telas pelo `verificar_acesso`, como já fazia.
+  final bool limite;
+
+  /// `motivo` de uma resposta `ok: false` da RPC.
+  final String? motivo;
+  final bool viaRpc;
+}
+
+/// Registro do aparelho pelo contrato do painel (PROMPT K2):
+/// `registrar_aparelho` quando a RPC existe; até lá, update + insert direto.
+/// A RPC só é chamada quando o app pode inserir ([RegraAparelho.podeInserir]);
+/// nas verificações comuns o app só atualiza `nome`, `ultimo_acesso` e
+/// `versao_app` direto (o trigger `proteger_aparelho` deixa).
+class RegistroAparelho {
+  /// `null` = ainda não sabe; `false` = o banco não tem a RPC (`PGRST202`).
+  bool? rpcExiste;
+
+  Future<ResultadoRegistro> registrar({
+    required bool podeInserir,
+    required Future<Object?> Function() rpc,
+    required Future<String?> Function({required bool inserir}) direto,
+  }) async {
+    if (!podeInserir) return ResultadoRegistro(aparelhoId: await direto(inserir: false));
+    if (rpcExiste != false) {
+      try {
+        final r = await rpc();
+        rpcExiste = true;
+        return interpretar(r);
+      } on PostgrestException catch (e) {
+        if (!RegraAparelho.funcaoInexistente(e.code, e.message)) rethrow;
+        rpcExiste = false;
+      }
+    }
+    return ResultadoRegistro(aparelhoId: await direto(inserir: true));
+  }
+
+  /// Lê `{ ok, aparelho_id, permitido, telas_permitidas, aparelhos_ativos }`
+  /// ou `{ ok: false, motivo }`.
+  static ResultadoRegistro interpretar(Object? r) {
+    final m = r is Map ? r : const {};
+    final ok = m['ok'] == true;
+    final motivo = m['motivo']?.toString();
+    final id = m['aparelho_id']?.toString();
+    return ResultadoRegistro(
+      aparelhoId: ok && id != null && id.isNotEmpty ? id : null,
+      limite: motivo == 'limite_aparelhos' || (ok && m['permitido'] == false),
+      motivo: ok ? null : motivo,
+      viaRpc: true,
+    );
   }
 }

@@ -135,10 +135,10 @@ void main() {
   });
 
   group('Aparelhos', () {
-    test('aparelho desativado pelo admin', () {
+    test('ativo = false não é mais "desconectado" (desconectar apaga a linha)', () {
       expect(
-        RegrasAcesso.avaliar(info(aparelhoAtivo: false), versaoApp: v).decisao,
-        DecisaoAcesso.aparelhoDesativado,
+        RegrasAcesso.avaliar(info(aparelhoAtivo: false, permitido: false), versaoApp: v).decisao,
+        DecisaoAcesso.limiteTelas,
       );
     });
     test('limite de telas atingido', () {

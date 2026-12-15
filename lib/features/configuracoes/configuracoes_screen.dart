@@ -19,6 +19,7 @@ import '../../data/local/listas_store.dart';
 import '../../data/local/preferencias_vod.dart';
 import '../../data/local/preferences.dart';
 import '../../data/supabase/acesso_controller.dart';
+import '../../data/supabase/regra_aparelho.dart';
 import '../../data/supabase/auth_repository.dart';
 import '../../data/local/armazenamento_seguro.dart';
 import '../../router/rotas.dart';
@@ -278,9 +279,9 @@ class _Conta extends ConsumerWidget {
     }
 
     final emUso = info?.aparelhos.where((a) => a.ativo).length ?? 0;
-    // "Desconectar" (o FAQ do protótipo promete): só com a RPC remover_aparelho
-    // no banco (pedido nº 5) e o id do aparelho vindo do verificar_acesso.
-    final podeRemover = !estado.modoDesenvolvedor && (ref.watch(remocaoAparelhoDisponivelProvider).value ?? false);
+    // "Desconectar" (o FAQ do protótipo promete): só quando o verificar_acesso
+    // traz o id de cada aparelho (contrato do painel, com remover_aparelho).
+    final podeRemover = !estado.modoDesenvolvedor && RegraAparelho.remocaoDisponivel(info);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -312,7 +313,7 @@ class _Conta extends ConsumerWidget {
                   '${a.nome} · ${a.plataformaRotulo}',
                   a.atual
                       ? 'Este aparelho · agora'
-                      : (a.ultimoAcesso == null ? (a.ativo ? 'ativo' : 'desconectado') : 'Último acesso ${formatarData(a.ultimoAcesso!.toLocal())}'),
+                      : (a.ultimoAcesso == null ? 'ativo' : 'Último acesso ${formatarData(a.ultimoAcesso!.toLocal())}'),
                   a.atual,
                 ),
             ],

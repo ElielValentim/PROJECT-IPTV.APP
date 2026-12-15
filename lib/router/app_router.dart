@@ -42,7 +42,7 @@ String? rotaDaDecisao(DecisaoAcesso d) => switch (d) {
   DecisaoAcesso.pendente => Rotas.aguardando,
   DecisaoAcesso.bloqueado => Rotas.bloqueado,
   DecisaoAcesso.vencido => Rotas.vencido,
-  DecisaoAcesso.limiteTelas || DecisaoAcesso.aparelhoDesativado => Rotas.limiteTelas,
+  DecisaoAcesso.limiteTelas => Rotas.limiteTelas,
   DecisaoAcesso.offlineExpirado => Rotas.offline,
   DecisaoAcesso.liberado => null,
 };

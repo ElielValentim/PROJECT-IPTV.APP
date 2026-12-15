@@ -159,6 +159,7 @@ class InfoAcesso {
     this.aparelhoRegistrado = false,
     this.aparelhoAtivo = false,
     this.aparelhoPermitido = false,
+    this.aparelhoId,
     this.aparelhos = const [],
   });
 
@@ -187,6 +188,9 @@ class InfoAcesso {
   final bool aparelhoRegistrado;
   final bool aparelhoAtivo;
   final bool aparelhoPermitido;
+
+  /// `aparelhos.id` deste aparelho (contrato do painel; nulo se não registrado).
+  final String? aparelhoId;
   final List<AparelhoInfo> aparelhos;
 
   bool get isAdmin => papel == 'admin';
@@ -214,6 +218,7 @@ class InfoAcesso {
       aparelhoRegistrado: _bool(m['aparelho_registrado']),
       aparelhoAtivo: _bool(m['aparelho_ativo']),
       aparelhoPermitido: _bool(m['aparelho_permitido']),
+      aparelhoId: _str(m['aparelho_id']),
       aparelhos: lista is List
           ? lista
                 .whereType<Map>()
@@ -247,6 +252,7 @@ class InfoAcesso {
     'aparelho_registrado': aparelhoRegistrado,
     'aparelho_ativo': aparelhoAtivo,
     'aparelho_permitido': aparelhoPermitido,
+    'aparelho_id': aparelhoId,
     'aparelhos': aparelhos.map((a) => a.toMap()).toList(),
   };
 }
@@ -262,7 +268,6 @@ enum DecisaoAcesso {
   bloqueado,
   vencido,
   limiteTelas,
-  aparelhoDesativado,
   offlineExpirado,
   liberado,
 }
