@@ -89,6 +89,7 @@ class AppConfig {
 
 class AparelhoInfo {
   const AparelhoInfo({
+    this.id,
     required this.nome,
     required this.plataforma,
     this.modelo,
@@ -97,6 +98,8 @@ class AparelhoInfo {
     required this.atual,
   });
 
+  /// `aparelhos.id` (para `remover_aparelho`), quando o `verificar_acesso` devolver.
+  final String? id;
   final String nome;
   final String plataforma;
   final String? modelo;
@@ -105,6 +108,7 @@ class AparelhoInfo {
   final bool atual;
 
   factory AparelhoInfo.fromMap(Map<String, dynamic> m) => AparelhoInfo(
+    id: _str(m['id']) ?? _str(m['aparelho_id']),
     nome: _str(m['nome']) ?? 'Aparelho',
     plataforma: _str(m['plataforma']) ?? 'celular',
     modelo: _str(m['modelo']),
@@ -114,6 +118,7 @@ class AparelhoInfo {
   );
 
   Map<String, dynamic> toMap() => {
+    'id': id,
     'nome': nome,
     'plataforma': plataforma,
     'modelo': modelo,

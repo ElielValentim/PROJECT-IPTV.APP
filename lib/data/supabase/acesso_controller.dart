@@ -13,6 +13,7 @@ import '../local/id_aparelho.dart';
 import '../local/preferences.dart';
 import 'auth_repository.dart';
 import 'modelos_acesso.dart';
+import 'regra_aparelho.dart';
 import 'regras_acesso.dart';
 
 /// Evento publicado em [eventosTempoRealProvider] quando a conta deixou de
@@ -32,6 +33,12 @@ final eventosTempoRealProvider = Provider<StreamController<String>>((ref) {
 class AcessoController extends Notifier<EstadoAcesso>
     with WidgetsBindingObserver {
   static const _chaveCache = 'acesso.cache';
+
+  /// uid para o qual este aparelho já foi visto registrado (`aparelho_registrado`).
+  static const _chaveRegistradoPara = 'aparelho.registrado_para';
+
+  /// Login feito e o aparelho ainda não foi registrado.
+  static const _chaveLoginPendente = 'aparelho.login_pendente';
   static const _timeout = Duration(seconds: 15);
 
   Future<void>? _rodando;
@@ -42,6 +49,10 @@ class AcessoController extends Notifier<EstadoAcesso>
   Timer? _debounce;
   Timer? _periodico;
   StreamSubscription<AuthState>? _authSub;
+
+  /// `aparelhos.id` deste aparelho (para reconhecer o DELETE no tempo real).
+  String? _meuAparelhoId;
+  String? _deviceIdAtual;
 
   SupabaseClient? get _sb => ref.read(supabaseProvider);
 
@@ -122,7 +133,18 @@ class AcessoController extends Notifier<EstadoAcesso>
       final resolucao = await ref.read(resolucaoDeviceIdProvider.future);
       if (resolucao.migracaoPendente) await _migrarDeviceId(sb, resolucao);
       final deviceId = await ref.read(deviceIdProvider.future);
-      await _registrarAparelho(sb, sessao.user.id, deviceId, perfil);
+      _deviceIdAtual = deviceId;
+      final uid = sessao.user.id;
+      final prefs = ref.read(sharedPrefsProvider);
+      final registradoPara = prefs.getString(_chaveRegistradoPara);
+      final loginPendente = prefs.getBool(_chaveLoginPendente) ?? false;
+      await _registrarAparelho(
+        sb,
+        uid,
+        deviceId,
+        perfil,
+        podeInserir: RegraAparelho.podeInserir(uid: uid, registradoPara: registradoPara, loginPendente: loginPendente),
+      );
       final r = await sb
           .rpc('verificar_acesso', params: {'p_device_id': deviceId})
           .timeout(_timeout);
@@ -131,6 +153,19 @@ class AcessoController extends Notifier<EstadoAcesso>
         // Conta recusada ou excluída no painel: vence qualquer cache offline.
         await contaRemovida();
         return;
+      }
+      if (RegraAparelho.foiRemovido(
+        uid: uid,
+        registradoPara: registradoPara,
+        aparelhoRegistrado: info.aparelhoRegistrado,
+        loginPendente: loginPendente,
+      )) {
+        await aparelhoRemovido();
+        return;
+      }
+      if (info.aparelhoRegistrado) {
+        await prefs.setString(_chaveRegistradoPara, uid);
+        await prefs.remove(_chaveLoginPendente);
       }
       await _salvarCache(
         CacheAcesso(info: info, verificadoEmLocal: DateTime.now().toUtc()),
@@ -196,12 +231,16 @@ class AcessoController extends Notifier<EstadoAcesso>
     }
   }
 
+  /// Atualiza a linha deste aparelho. Insere só se [podeInserir] (depois de um
+  /// login, ou enquanto o aparelho nunca foi visto registrado para este usuário):
+  /// assim uma remoção pelo cliente ou pelo admin não é desfeita.
   Future<void> _registrarAparelho(
     SupabaseClient sb,
     String uid,
     String deviceId,
-    DeviceProfile perfil,
-  ) async {
+    DeviceProfile perfil, {
+    required bool podeInserir,
+  }) async {
     final prefs = ref.read(sharedPrefsProvider);
     final nome = prefs.getString('aparelho.nome') ?? perfil.nomeSugerido;
     try {
@@ -216,8 +255,9 @@ class AcessoController extends Notifier<EstadoAcesso>
           .eq('device_id', deviceId)
           .select('id')
           .timeout(_timeout);
-      if (atualizados.isEmpty) {
-        await sb
+      if (atualizados.isNotEmpty) _meuAparelhoId = atualizados.first['id']?.toString();
+      if (atualizados.isEmpty && podeInserir) {
+        final inseridos = await sb
             .from('aparelhos')
             .insert({
               'usuario_id': uid,
@@ -227,7 +267,9 @@ class AcessoController extends Notifier<EstadoAcesso>
               'modelo': perfil.modelo,
               'versao_app': perfil.versaoApp,
             })
+            .select('id')
             .timeout(_timeout);
+        if (inseridos.isNotEmpty) _meuAparelhoId = inseridos.first['id']?.toString();
       }
     } catch (e) {
       if (_ehErroDeRede(e)) rethrow;
@@ -284,6 +326,19 @@ class AcessoController extends Notifier<EstadoAcesso>
         table: 'aparelhos',
         filter: filtroUsuario,
         callback: (_) => aoMudar('aparelhos'),
+      )
+      // DELETE não respeita filtro no tempo real e traz só a chave: confere se é
+      // a linha deste aparelho (desconectado pelo cliente ou pelo admin).
+      ..onPostgresChanges(
+        event: PostgresChangeEvent.delete,
+        schema: 'public',
+        table: 'aparelhos',
+        callback: (p) {
+          final dev = _deviceIdAtual;
+          if (dev != null && RegraAparelho.deleteEhDeste(p.oldRecord, meuAparelhoId: _meuAparelhoId, deviceId: dev)) {
+            unawaited(aparelhoRemovido());
+          }
+        },
       )
       ..onPostgresChanges(
         event: PostgresChangeEvent.all,
@@ -376,12 +431,27 @@ class AcessoController extends Notifier<EstadoAcesso>
       _pararTempoReal();
       final eventos = ref.read(eventosTempoRealProvider);
       if (limparDados && !eventos.isClosed) eventos.add(eventoContaRemovida);
+      await _esquecerRegistro();
       await _limparCache();
       await ref.read(authRepositoryProvider).sair();
       state = EstadoAcesso(decisao: DecisaoAcesso.semSessao, config: state.config);
     } finally {
       _removendoConta = false;
     }
+  }
+
+  /// Este aparelho foi desconectado da conta: sai da conta aqui (sessão e cache
+  /// de acesso), como num logout normal. As listas do aparelho ficam.
+  Future<void> aparelhoRemovido() async {
+    debugPrint('Aparelho: desconectado da conta; saindo');
+    await contaRemovida(limparDados: false);
+  }
+
+  Future<void> _esquecerRegistro() async {
+    _meuAparelhoId = null;
+    final prefs = ref.read(sharedPrefsProvider);
+    await prefs.remove(_chaveRegistradoPara);
+    await prefs.remove(_chaveLoginPendente);
   }
 
   /// Hora estimada do servidor (decisão #13): `servidor_agora` da última
@@ -422,14 +492,46 @@ class AcessoController extends Notifier<EstadoAcesso>
   Future<void> _limparCache() =>
       ref.read(sharedPrefsProvider).remove(_chaveCache);
 
+  /// A RPC `remover_aparelho` (pedido nº 5) existe? Consulta uma vez por
+  /// abertura, com um id que não existe (não remove nada). `PGRST202` = não existe.
+  Future<bool> remocaoDisponivel() => _remocaoDisponivel ??= () async {
+        final sb = _sb;
+        if (sb == null || sb.auth.currentSession == null) return false;
+        try {
+          await sb.rpc('remover_aparelho', params: {'p_aparelho_id': '00000000-0000-0000-0000-000000000000'}).timeout(_timeout);
+          return true;
+        } on PostgrestException catch (e) {
+          return !RegraAparelho.funcaoInexistente(e.code, e.message);
+        } catch (_) {
+          _remocaoDisponivel = null; // rede: tenta de novo na próxima vez
+          return false;
+        }
+      }();
+  Future<bool>? _remocaoDisponivel;
+
+  /// Desconecta um aparelho da conta. Se for este, sai da conta aqui na hora.
+  Future<void> removerAparelho(String aparelhoId, {required bool atual}) async {
+    final sb = _sb;
+    if (sb == null) return;
+    await sb.rpc('remover_aparelho', params: {'p_aparelho_id': aparelhoId}).timeout(_timeout);
+    if (atual) {
+      await aparelhoRemovido();
+    } else {
+      await verificar();
+    }
+  }
+
   /// Depois de entrar ou criar conta.
   Future<void> aposLogin() async {
     await _limparCache();
+    // Só aqui (e enquanto não aparecer registrado) o app pode inserir o aparelho.
+    await ref.read(sharedPrefsProvider).setBool(_chaveLoginPendente, true);
     await verificar();
   }
 
   Future<void> sair() async {
     _pararTempoReal();
+    await _esquecerRegistro();
     await ref.read(authRepositoryProvider).sair();
     await _limparCache();
     state = EstadoAcesso(decisao: DecisaoAcesso.semSessao, config: state.config);
@@ -438,6 +540,11 @@ class AcessoController extends Notifier<EstadoAcesso>
 
 final acessoProvider = NotifierProvider<AcessoController, EstadoAcesso>(
   AcessoController.new,
+);
+
+/// A RPC `remover_aparelho` existe? Até existir, o botão "Desconectar" não aparece.
+final remocaoAparelhoDisponivelProvider = FutureProvider.autoDispose<bool>(
+  (ref) => ref.read(acessoProvider.notifier).remocaoDisponivel(),
 );
 
 /// Número de WhatsApp de suporte (`config_app.whatsapp_suporte` tem prioridade).

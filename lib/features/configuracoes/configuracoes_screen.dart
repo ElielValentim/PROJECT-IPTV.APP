@@ -226,6 +226,14 @@ Widget _selo(String t, Color c) => Container(
   child: Text(t, style: VnTipo.sora(11.5, peso: 700, cor: c)),
 );
 
+/// Selo "ESTE" e/ou o botão "Desconectar" (`.btn.sm` do protótipo).
+Widget? _direitaAparelho(Widget? selo, VoidCallback? desconectar) {
+  if (desconectar == null) return selo;
+  final botao = VnBotao(texto: 'Desconectar', pequeno: true, onTap: desconectar);
+  if (selo == null) return botao;
+  return Row(mainAxisSize: MainAxisSize.min, children: [selo, const SizedBox(width: 10), botao]);
+}
+
 /// Bloco "Mensal / plano" do cartão da conta.
 Widget _bloco(String valor, String rotulo) => Container(
   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -270,6 +278,9 @@ class _Conta extends ConsumerWidget {
     }
 
     final emUso = info?.aparelhos.where((a) => a.ativo).length ?? 0;
+    // "Desconectar" (o FAQ do protótipo promete): só com a RPC remover_aparelho
+    // no banco (pedido nº 5) e o id do aparelho vindo do verificar_acesso.
+    final podeRemover = !estado.modoDesenvolvedor && (ref.watch(remocaoAparelhoDisponivelProvider).value ?? false);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -305,6 +316,10 @@ class _Conta extends ConsumerWidget {
                   a.atual,
                 ),
             ],
+            desconectar: [
+              for (final a in info.aparelhos)
+                podeRemover && a.id != null ? () => _desconectar(context, ref, a.id!, atual: a.atual) : null,
+            ],
             onRenovar: () => abrirWhatsappSuporte(context, ref),
             onSair: estado.modoDesenvolvedor
                 ? null
@@ -335,6 +350,29 @@ class _Conta extends ConsumerWidget {
         ]),
       ],
     );
+  }
+
+  /// Fora do protótipo: confirmação e o fluxo real (o protótipo só mostra o toast).
+  Future<void> _desconectar(BuildContext context, WidgetRef ref, String aparelhoId, {required bool atual}) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Desconectar este aparelho?'),
+        content: const Text('Ele vai sair da conta e precisará entrar de novo.'),
+        actions: [
+          TextButton(autofocus: true, onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Desconectar')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await ref.read(acessoProvider.notifier).removerAparelho(aparelhoId, atual: atual);
+      // Texto do protótipo (`data-v="Aparelho desconectado"`).
+      if (!atual && context.mounted) mostrarMensagem(context, 'Aparelho desconectado');
+    } catch (e) {
+      if (context.mounted) mostrarMensagem(context, mensagemAmigavel(e), erro: true);
+    }
   }
 
   Future<void> _renomear(BuildContext context, WidgetRef ref, String atual) async {
@@ -1072,6 +1110,7 @@ class ContaView extends StatelessWidget {
     this.bloqueado = false,
     this.offline = false,
     this.aparelhos = const [],
+    this.desconectar = const [],
     this.onRenovar,
     this.onSair,
     this.tv = false,
@@ -1092,6 +1131,9 @@ class ContaView extends StatelessWidget {
 
   /// (título, subtítulo, este aparelho)
   final List<(String, String, bool)> aparelhos;
+
+  /// Ação "Desconectar" de cada aparelho (mesma ordem de [aparelhos]); nulo = sem botão.
+  final List<VoidCallback?> desconectar;
   final VoidCallback? onRenovar;
   final VoidCallback? onSair;
   final bool tv;
@@ -1151,8 +1193,12 @@ class ContaView extends StatelessWidget {
           ],
         ]),
         _titulo('Aparelhos conectados'),
-        for (final (t, sub, atual) in aparelhos)
-          VnLinhaConfig(titulo: t, subtitulo: sub, direita: atual ? _selo('ESTE', verde) : null),
+        for (final (i, (t, sub, atual)) in aparelhos.indexed)
+          VnLinhaConfig(
+            titulo: t,
+            subtitulo: sub,
+            direita: _direitaAparelho(atual ? _selo('ESTE', verde) : null, i < desconectar.length ? desconectar[i] : null),
+          ),
         if (aparelhos.isEmpty) Text('Nenhum aparelho registrado.', style: VnTipo.sora(13, cor: VnCor.mu)),
       ],
     );
