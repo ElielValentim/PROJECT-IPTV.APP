@@ -134,6 +134,10 @@ class AcessoController extends Notifier<EstadoAcesso>
       final resolucao = await ref.read(resolucaoDeviceIdProvider.future);
       if (resolucao.migracaoPendente) await _migrarDeviceId(sb, resolucao);
       final deviceId = await ref.read(deviceIdProvider.future);
+      if (_deviceIdAtual != deviceId) {
+        // Só o começo (para conferir reinstalação e migração no logcat).
+        debugPrint('Aparelho: device_id ${deviceId.substring(0, deviceId.length.clamp(0, 8))}…');
+      }
       _deviceIdAtual = deviceId;
       final uid = sessao.user.id;
       final prefs = ref.read(sharedPrefsProvider);
@@ -222,7 +226,11 @@ class AcessoController extends Notifier<EstadoAcesso>
   /// próxima abertura.
   Future<void> _migrarDeviceId(SupabaseClient sb, ResolucaoId r) async {
     try {
-      await sb.rpc('migrar_device_id', params: {'p_antigo': r.id, 'p_novo': r.migrarPara}).timeout(_timeout);
+      final res = await sb.rpc('migrar_device_id', params: {'p_antigo': r.id, 'p_novo': r.migrarPara}).timeout(_timeout);
+      // {ok: true, resultado: 'migrado' | 'juntado' | 'nada'} (contrato do painel).
+      final resultado = res is Map ? res['resultado'] ?? res['motivo'] : null;
+      debugPrint('Aparelho: migrar_device_id → $resultado');
+      if (res is Map && res['ok'] == false) return; // ex.: device_id_invalido: tenta na próxima abertura
       final prefs = ref.read(sharedPrefsProvider);
       await prefs.setString(chaveDeviceIdMigrado, r.migrarPara!);
       await guardarDeviceId(ref.read(armazenamentoSeguroProvider), prefs, r.migrarPara!);
