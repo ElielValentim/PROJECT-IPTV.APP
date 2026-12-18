@@ -172,6 +172,15 @@ class FalhasController {
         final a = await DeviceInfoPlugin().androidInfo;
         return _versaoAndroid = '${a.version.release} (SDK ${a.version.sdkInt})';
       }
+      // Windows: a versão do sistema vai no mesmo campo (`versao_android`).
+      if (Platform.isWindows) {
+        final w = await DeviceInfoPlugin().windowsInfo;
+        return _versaoAndroid = DeviceProfile.versaoWindows(
+          produto: w.productName,
+          versaoExibida: w.displayVersion,
+          build: w.buildNumber,
+        );
+      }
     } catch (_) {}
     return _versaoAndroid = '';
   }

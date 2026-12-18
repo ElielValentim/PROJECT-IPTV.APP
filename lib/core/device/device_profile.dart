@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -17,7 +18,8 @@ class DeviceProfile {
     required this.versaoApp,
   });
 
-  /// `true` em Android TV, Fire TV e TV Box (navegação por controle remoto).
+  /// `true` em Android TV, Fire TV, TV Box (navegação por controle remoto) e
+  /// Windows (layout da TV com teclado e mouse).
   final bool isTv;
 
   /// android_tv | celular | tv_box | fire_tv | windows | ios
@@ -91,12 +93,14 @@ class DeviceProfile {
         );
       }
       if (Platform.isWindows) {
-        final w = await info.windowsInfo;
-        return DeviceProfile(
-          isTv: false,
-          plataforma: 'windows',
-          modelo: w.computerName,
-          marca: 'PC',
+        // Fabricante e modelo do BIOS (registro), nunca o nome do computador.
+        Map<Object?, Object?>? hw;
+        try {
+          hw = await _canalAparelho.invokeMapMethod<Object?, Object?>('modelo');
+        } catch (_) {}
+        return perfilWindows(
+          fabricante: hw?['fabricante'] as String?,
+          modelo: hw?['modelo'] as String?,
           versaoApp: versao,
         );
       }
@@ -108,6 +112,51 @@ class DeviceProfile {
       marca: '',
       versaoApp: versao,
     );
+  }
+
+  /// Canal nativo do aparelho (no Windows: `windows/runner/flutter_window.cpp`).
+  static const _canalAparelho = MethodChannel('br.com.vnexustv/aparelho');
+
+  /// Textos que os fabricantes deixam no BIOS quando não preenchem o campo.
+  static const _semValor = {
+    'system manufacturer',
+    'system product name',
+    'to be filled by o.e.m.',
+    'default string',
+    'not applicable',
+    'none',
+    'o.e.m.',
+    'oem',
+  };
+
+  static String? _limpo(String? v) {
+    final t = v?.trim() ?? '';
+    return t.isEmpty || _semValor.contains(t.toLowerCase()) ? null : t;
+  }
+
+  /// Windows: layout da TV (teclado e mouse), fabricante e modelo do BIOS.
+  /// Sem os dois, fica "PC" / "Computador".
+  @visibleForTesting
+  static DeviceProfile perfilWindows({String? fabricante, String? modelo, required String versaoApp}) {
+    final fab = _limpo(fabricante);
+    final mod = _limpo(modelo);
+    return DeviceProfile(
+      isTv: true,
+      plataforma: 'windows',
+      modelo: mod ?? 'Computador',
+      marca: fab ?? 'PC',
+      versaoApp: versaoApp,
+    );
+  }
+
+  /// Versão do Windows para as falhas de reprodução, ex.:
+  /// `Windows 11 Home Single Language 25H2 (build 26300)`. O nome que o
+  /// registro dá ao produto diz "Windows 10" também no 11; o build decide.
+  static String versaoWindows({required String produto, required String versaoExibida, required int build}) {
+    var nome = produto.trim().isEmpty ? 'Windows' : produto.trim();
+    if (build >= 22000) nome = nome.replaceFirst('Windows 10', 'Windows 11');
+    final v = versaoExibida.trim();
+    return '$nome${v.isEmpty ? '' : ' $v'} (build $build)';
   }
 
   /// Regras de detecção no Android (isoladas para teste).

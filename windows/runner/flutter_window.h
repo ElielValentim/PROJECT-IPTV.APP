@@ -3,6 +3,8 @@
 
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
+#include <flutter/method_channel.h>
+#include <flutter/encodable_value.h>
 
 #include <memory>
 
@@ -28,6 +30,16 @@ class FlutterWindow : public Win32Window {
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
+
+  // VNEXUS TV: canal do aparelho (machineGuid, modelo) e da janela (telaCheia).
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> canal_aparelho_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> canal_janela_;
+
+  // Tela cheia da janela: estilo e posição para voltar ao modo janela.
+  bool tela_cheia_ = false;
+  LONG estilo_salvo_ = 0;
+  RECT rect_salvo_ = {};
+  void DefinirTelaCheia(bool ligar);
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

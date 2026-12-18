@@ -44,4 +44,30 @@ void main() {
       expect(p.plataforma, 'celular');
     });
   });
+
+  group('Windows', () {
+    test('modo TV, fabricante e modelo do BIOS, sem nome do computador', () {
+      final p = DeviceProfile.perfilWindows(fabricante: ' SAMSUNG ELECTRONICS CO., LTD. ', modelo: '550XDA', versaoApp: '1.0.10');
+      expect(p.isTv, isTrue);
+      expect(p.plataforma, 'windows');
+      expect(p.marca, 'SAMSUNG ELECTRONICS CO., LTD.');
+      expect(p.modelo, '550XDA');
+      expect(p.nomeSugerido, 'Computador');
+    });
+    test('BIOS vazio ou com texto padrão vira PC / Computador', () {
+      final p = DeviceProfile.perfilWindows(fabricante: 'To be filled by O.E.M.', modelo: 'System Product Name', versaoApp: '1');
+      expect(p.marca, 'PC');
+      expect(p.modelo, 'Computador');
+      final n = DeviceProfile.perfilWindows(versaoApp: '1');
+      expect(n.isTv, isTrue);
+      expect(n.marca, 'PC');
+    });
+    test('versão do Windows: build decide entre 10 e 11', () {
+      expect(DeviceProfile.versaoWindows(produto: 'Windows 10 Home Single Language', versaoExibida: '25H2', build: 26300),
+          'Windows 11 Home Single Language 25H2 (build 26300)');
+      expect(DeviceProfile.versaoWindows(produto: 'Windows 10 Pro', versaoExibida: '22H2', build: 19045),
+          'Windows 10 Pro 22H2 (build 19045)');
+      expect(DeviceProfile.versaoWindows(produto: '', versaoExibida: '', build: 1), 'Windows (build 1)');
+    });
+  });
 }

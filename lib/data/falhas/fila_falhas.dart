@@ -44,7 +44,7 @@ class RegistroFalha {
   final String versaoApp;
   final int? buildApp;
 
-  /// `android` ou `firetv`.
+  /// `android`, `firetv` ou `windows`.
   final String plataforma;
   final String modeloAparelho;
   final String versaoAndroid;

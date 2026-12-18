@@ -115,6 +115,7 @@ void main() {
       expect(plataformaDaApi('android_tv'), 'android');
       expect(plataformaDaApi('tv_box'), 'android');
       expect(plataformaDaApi('celular'), 'android');
+      expect(plataformaDaApi('windows'), 'windows');
     });
   });
 

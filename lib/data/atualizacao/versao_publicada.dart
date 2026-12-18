@@ -131,8 +131,13 @@ TipoAtualizacao decidirAtualizacao({
   return TipoAtualizacao.disponivel;
 }
 
-/// Plataforma da API: Fire TV → `firetv`; os demais Android → `android`.
-String plataformaDaApi(String plataformaAparelho) => plataformaAparelho == 'fire_tv' ? 'firetv' : 'android';
+/// Plataforma da API: Fire TV → `firetv`; Windows → `windows`; os demais
+/// Android → `android`.
+String plataformaDaApi(String plataformaAparelho) => switch (plataformaAparelho) {
+  'fire_tv' => 'firetv',
+  'windows' => 'windows',
+  _ => 'android',
+};
 
 /// Confere o APK baixado: tamanho e sha256 da resposta (quando vierem).
 Future<bool> arquivoConfere(File arquivo, {int? tamanho, String? sha256}) async {

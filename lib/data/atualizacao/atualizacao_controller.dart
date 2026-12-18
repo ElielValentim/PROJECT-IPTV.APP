@@ -104,7 +104,9 @@ class AtualizacaoController extends Notifier<EstadoAtualizacao> with WidgetsBind
     return const EstadoAtualizacao();
   }
 
-  /// Só no Android instalado de verdade (o teste e o Windows não têm build).
+  /// Só no Android instalado de verdade (o teste não tem build). No Windows a
+  /// plataforma já sai `windows` ([plataformaDaApi]), mas a checagem fica
+  /// desligada até existir instalador e o painel aceitar `windows` em Versões.
   bool get _ativo => !kIsWeb && Platform.isAndroid && int.tryParse(AppVersao.build) != null;
 
   @override

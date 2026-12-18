@@ -8,6 +8,7 @@ import '../../core/errors.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/tv/tv_text_field.dart';
+import '../../core/tv/vizinhos_foco.dart';
 import '../../core/widgets/vn/vn.dart';
 import '../../data/supabase/acesso_controller.dart';
 import '../../data/supabase/auth_repository.dart';
@@ -105,9 +106,18 @@ class _CadastroScreenState extends ConsumerState<CadastroScreen> {
     }
   }
 
+  /// Setas no Windows: Confirme a senha ↓ Criar conta; nos botões, → não volta aos campos.
+  static const _vizinhos = <String, Map<TraversalDirection, String?>>{
+    'confirma': {TraversalDirection.down: 'criar'},
+    'criar': {TraversalDirection.up: 'confirma', TraversalDirection.right: 'ja-tenho', TraversalDirection.down: null},
+    'ja-tenho': {TraversalDirection.up: 'confirma', TraversalDirection.left: 'criar', TraversalDirection.right: null, TraversalDirection.down: null},
+  };
+
   @override
   Widget build(BuildContext context) {
-    return LayoutAcesso(
+    return VizinhosFoco(
+      vizinhos: _vizinhos,
+      child: LayoutAcesso(
       titulo: 'Crie seu usuário VNEXUS.',
       mensagem: 'Um usuário por pessoa. Depois do cadastro, o administrador '
           'precisa liberar o seu acesso.',
@@ -172,7 +182,7 @@ class _CadastroScreenState extends ConsumerState<CadastroScreen> {
                     : null,
               ),
               const SizedBox(height: 14),
-              TvTextField(
+              VizinhosFoco.marca('confirma', TvTextField(
                 controller: _confirma,
                 rotulo: 'Confirme a senha',
                 rotuloAcima: true,
@@ -181,7 +191,7 @@ class _CadastroScreenState extends ConsumerState<CadastroScreen> {
                 onSubmitted: (_) => _criar(),
                 validador: (v) =>
                     v != _senha.text ? 'As senhas não conferem.' : null,
-              ),
+              )),
             ],
           ),
         ),
@@ -199,12 +209,12 @@ class _CadastroScreenState extends ConsumerState<CadastroScreen> {
                     padding: EdgeInsets.symmetric(horizontal: 30, vertical: 12),
                     child: VnGiro(tamanho: 22, espessura: 2.5),
                   )
-                : VnBotao(texto: 'Criar conta', primario: true, onTap: _criar, sufixo: Icons.chevron_right_rounded),
-            VnBotao(texto: 'Já tenho conta', onTap: () => Navigator.of(context).maybePop()),
+                : VizinhosFoco.marca('criar', VnBotao(texto: 'Criar conta', primario: true, onTap: _criar, sufixo: Icons.chevron_right_rounded)),
+            VizinhosFoco.marca('ja-tenho', VnBotao(texto: 'Já tenho conta', onTap: () => Navigator.of(context).maybePop())),
           ],
         ),
       ],
-    );
+    ));
   }
 }
 

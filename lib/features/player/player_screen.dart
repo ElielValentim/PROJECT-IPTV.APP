@@ -11,6 +11,7 @@ import 'package:volume_controller/volume_controller.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../../core/device/device_profile.dart';
+import '../../core/device/janela.dart';
 import '../../core/device/orientacao.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
@@ -199,6 +200,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   }
 
   Future<void> _configurarTela() async {
+    // Windows (modo TV): tela cheia da janela no lugar da orientação.
+    await Janela.telaCheia(true);
     if (!_isTv) {
       await Orientacao.player();
       try {
@@ -214,6 +217,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   Future<void> _restaurarTela() async {
     if (_telaRestaurada) return;
     _telaRestaurada = true;
+    await Janela.telaCheia(false);
     if (!_isTv) {
       await Orientacao.navegacao();
       try {
