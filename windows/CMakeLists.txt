@@ -49,6 +49,16 @@ endfunction()
 set(FLUTTER_MANAGED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/flutter")
 add_subdirectory(${FLUTTER_MANAGED_DIR})
 
+# Release: para o build se a chave publica da atualizacao ainda estiver
+# pendente (APP-09). Roda antes de compilar o Dart.
+add_custom_target(checar_chave_atualizacao
+  COMMAND ${CMAKE_COMMAND}
+    "-DPASTA_LIB=${CMAKE_CURRENT_SOURCE_DIR}/../lib"
+    "-DCONFIG=$<CONFIG>"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/checar_chave_atualizacao.cmake"
+  VERBATIM)
+add_dependencies(flutter_assemble checar_chave_atualizacao)
+
 # Application build; see runner/CMakeLists.txt.
 add_subdirectory("runner")
 

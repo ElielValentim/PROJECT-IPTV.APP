@@ -50,6 +50,7 @@ dependencies:
   volume_controller: ^3.5.0
   connectivity_plus: ^7.3.1
   speech_to_text: ^7.4.0
+  cryptography: 2.9.0 # Ed25519 da atualização do Windows (APP-09)
 
 dev_dependencies:
   flutter_test:

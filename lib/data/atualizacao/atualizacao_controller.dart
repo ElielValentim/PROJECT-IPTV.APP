@@ -205,8 +205,15 @@ class AtualizacaoController extends Notifier<EstadoAtualizacao> with WidgetsBind
     final v = state.publicada;
     final f = File(await _caminhoApk());
     if (v != null && Platform.isWindows) {
-      // Confere tamanho e sha256; só então executa o instalador e fecha o app.
-      if (!await executarInstaladorWindows(f, tamanho: v.tamanho, sha256: v.sha256)) {
+      // Confere tamanho, sha256 e a assinatura do painel; só então executa o
+      // instalador e fecha o app.
+      if (!await executarInstaladorWindows(
+        f,
+        tamanho: v.tamanho,
+        sha256: v.sha256,
+        assinatura: v.assinatura,
+        chaveId: v.chaveId,
+      )) {
         state = state.copyWith(erro: msgFalhaDownload);
       }
       return;

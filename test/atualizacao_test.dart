@@ -3,12 +3,14 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:cryptography/cryptography.dart' hide Hash;
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vnexus_tv/core/device/device_profile.dart';
 import 'package:vnexus_tv/data/atualizacao/atualizacao_controller.dart';
+import 'package:vnexus_tv/data/atualizacao/chave_atualizacao.dart';
 import 'package:vnexus_tv/data/atualizacao/instalador_windows.dart';
 import 'package:vnexus_tv/data/atualizacao/versao_publicada.dart';
 import 'package:vnexus_tv/data/supabase/acesso_controller.dart';
@@ -179,6 +181,8 @@ void main() {
         'sha256': 'AB' * 32,
         'link': 'https://admintv.vnexustec.com.br/baixar/windows',
         'notas': 'Correções e melhorias',
+        'assinatura': 'QUJD',
+        'chave_id': 'id-do-painel',
       });
       final dio = Dio()..httpClientAdapter = api;
       final v = await buscarVersaoPublicada(dio, '$urlVersoes/${plataformaDaApi('windows')}');
@@ -187,16 +191,28 @@ void main() {
       expect(v.tamanho, 27994818);
       expect(v.sha256, 'ab' * 32);
       expect(v.link, 'https://admintv.vnexustec.com.br/baixar/windows');
+      expect(v.assinatura, 'QUJD');
+      expect(v.chaveId, 'id-do-painel');
       expect(decidir(v), TipoAtualizacao.disponivel);
     });
 
-    group('instalador baixado', () {
+    group('instalador baixado (assinatura Ed25519 com chave de teste)', () {
+      // Par de chaves gerado aqui, só para o teste; nunca vai para lib/.
+      late SimpleKeyPair par;
+      late String chavePublica;
+      const idTeste = 'chave-de-teste';
       late Directory pasta;
       late File arquivo;
       final conteudo = utf8.encode('VNEXUS-EXE');
-      final certo = sha256.convert(conteudo).toString();
+      final resumo = sha256.convert(conteudo);
+      final certo = resumo.toString();
       late List<List<String>> executados;
       late int fechados;
+
+      setUpAll(() async {
+        par = await Ed25519().newKeyPair();
+        chavePublica = base64.encode((await par.extractPublicKey()).bytes);
+      });
       setUp(() {
         pasta = Directory.systemTemp.createTempSync('vn_exe');
         arquivo = File('${pasta.path}/vnexus-tv-atualizacao.exe')..writeAsBytesSync(conteudo);
@@ -205,39 +221,110 @@ void main() {
       });
       tearDown(() => pasta.deleteSync(recursive: true));
 
-      Future<bool> rodar({int? tamanho, String? sha}) => executarInstaladorWindows(
+      /// Assina os 32 bytes brutos do sha256 (como o painel, PAI-05).
+      Future<String> assinar(List<int> bytesDoResumo) async =>
+          base64.encode((await Ed25519().sign(bytesDoResumo, keyPair: par)).bytes);
+
+      Future<bool> rodar({int? tamanho = 10, String? sha, String? assinatura, String? chaveId = idTeste}) =>
+          executarInstaladorWindows(
             arquivo,
             tamanho: tamanho,
-            sha256: sha,
+            sha256: sha ?? certo,
+            assinatura: assinatura,
+            chaveId: chaveId,
+            chavePublicaBase64: chavePublica,
+            chaveIdApp: idTeste,
             executar: (c, a) async => executados.add([c, ...a]),
             fechar: () => fechados++,
           );
 
-      test('conferido: executa em silêncio e fecha o app', () async {
-        expect(await rodar(tamanho: 10, sha: certo), isTrue);
+      void naoExecutou({bool apagou = true}) {
+        expect(executados, isEmpty);
+        expect(fechados, 0);
+        if (apagou) expect(arquivo.existsSync(), isFalse);
+      }
+
+      test('assinatura válida: executa em silêncio e fecha o app', () async {
+        expect(await rodar(assinatura: await assinar(resumo.bytes)), isTrue);
         expect(executados.single, [arquivo.path, '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS']);
         expect(fechados, 1);
+        expect(arquivo.existsSync(), isTrue);
+      });
+
+      test('a mensagem assinada são os bytes brutos, não o texto hexadecimal', () async {
+        expect(await rodar(assinatura: await assinar(utf8.encode(certo))), isFalse);
+        naoExecutou();
+      });
+
+      test('assinatura de outro arquivo: não executa e apaga o arquivo', () async {
+        final outro = sha256.convert(utf8.encode('OUTRO-EXE')).bytes;
+        expect(await rodar(assinatura: await assinar(outro)), isFalse);
+        naoExecutou();
+      });
+
+      test('assinatura ausente: não executa', () async {
+        expect(await rodar(assinatura: null), isFalse);
+        naoExecutou();
+      });
+
+      test('assinatura com um byte alterado: não executa', () async {
+        final b = base64.decode(await assinar(resumo.bytes));
+        b[10] ^= 0x01;
+        expect(await rodar(assinatura: base64.encode(b)), isFalse);
+        naoExecutou();
+      });
+
+      test('assinatura malformada (base64 inválido ou tamanho errado): não executa', () async {
+        expect(await rodar(assinatura: '***não é base64***'), isFalse);
+        naoExecutou();
+        arquivo.writeAsBytesSync(conteudo);
+        expect(await rodar(assinatura: base64.encode([1, 2, 3])), isFalse);
+        naoExecutou();
+      });
+
+      test('chave_id diferente ou ausente: não executa', () async {
+        final a = await assinar(resumo.bytes);
+        expect(await rodar(assinatura: a, chaveId: 'outra-chave'), isFalse);
+        naoExecutou();
+        arquivo.writeAsBytesSync(conteudo);
+        expect(await rodar(assinatura: a, chaveId: null), isFalse);
+        naoExecutou();
+      });
+
+      test('sha256 em maiúsculas ou minúsculas: aceita as duas formas', () async {
+        final a = await assinar(resumo.bytes);
+        expect(await rodar(sha: certo.toUpperCase(), assinatura: a), isTrue);
+        expect(await rodar(sha: certo.toLowerCase(), assinatura: a), isTrue);
+        expect(executados, hasLength(2));
       });
 
       test('sha256 diferente: não executa e apaga o arquivo', () async {
-        expect(await rodar(tamanho: 10, sha: 'ab' * 32), isFalse);
-        expect(executados, isEmpty);
-        expect(fechados, 0);
-        expect(arquivo.existsSync(), isFalse);
+        expect(await rodar(sha: 'ab' * 32, assinatura: await assinar(resumo.bytes)), isFalse);
+        naoExecutou();
       });
 
-      test('tamanho diferente: não executa e apaga o arquivo', () async {
-        expect(await rodar(tamanho: 11, sha: certo), isFalse);
-        expect(executados, isEmpty);
-        expect(fechados, 0);
-        expect(arquivo.existsSync(), isFalse);
-      });
-
-      test('sem tamanho ou sem sha256 na API: não executa', () async {
-        expect(await rodar(tamanho: null, sha: certo), isFalse);
+      test('tamanho diferente ou ausente: não executa e apaga o arquivo', () async {
+        final a = await assinar(resumo.bytes);
+        expect(await rodar(tamanho: 11, assinatura: a), isFalse);
+        naoExecutou();
         arquivo.writeAsBytesSync(conteudo);
-        expect(await rodar(tamanho: 10, sha: null), isFalse);
-        expect(executados, isEmpty);
+        expect(await rodar(tamanho: null, assinatura: a), isFalse);
+        naoExecutou();
+      });
+
+      test('sem a chave do painel gravada no app (marcador): recusa sempre', () async {
+        expect(chaveWindowsConfigurada, isFalse, reason: 'troque este teste quando o PAI-05 entregar a chave');
+        final r = await executarInstaladorWindows(
+          arquivo,
+          tamanho: 10,
+          sha256: certo,
+          assinatura: await assinar(resumo.bytes),
+          chaveId: idTeste,
+          executar: (c, a) async => executados.add([c, ...a]),
+          fechar: () => fechados++,
+        );
+        expect(r, isFalse);
+        naoExecutou();
       });
     });
   });

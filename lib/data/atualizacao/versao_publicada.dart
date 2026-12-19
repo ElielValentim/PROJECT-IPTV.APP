@@ -42,6 +42,8 @@ class VersaoPublicada {
     this.sha256,
     this.link,
     this.formas = const [],
+    this.assinatura,
+    this.chaveId,
   });
 
   final bool disponivel;
@@ -58,6 +60,12 @@ class VersaoPublicada {
   /// final para onde ele redireciona expira em 1 h e nunca é guardado.
   final String? link;
   final List<FormaInstalacao> formas;
+
+  /// Só no Windows (PAI-05): assinatura Ed25519 em base64 dos 32 bytes brutos
+  /// do sha256 do instalador, e o id da chave que assinou. Nas outras
+  /// plataformas vêm nulos e não são usados.
+  final String? assinatura;
+  final String? chaveId;
 
   bool get porArquivo => (formaPrincipal ?? 'arquivo') == 'arquivo';
 
@@ -77,6 +85,8 @@ class VersaoPublicada {
       formas: formas is List
           ? formas.whereType<Map>().map((e) => FormaInstalacao.fromMap(Map<String, dynamic>.from(e))).toList()
           : const [],
+      assinatura: _txt(m['assinatura']),
+      chaveId: _txt(m['chave_id']),
     );
   }
 }

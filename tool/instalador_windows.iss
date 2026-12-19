@@ -20,6 +20,26 @@
 #define Exe "vnexus_tv.exe"
 #define Origem "..\build\windows\x64\runner\Release"
 
+; Trava (APP-09): sem a chave pública do painel gravada no app, nada de
+; instalador. Lê lib\data\atualizacao\chave_atualizacao.dart e para se o
+; marcador de pendência ainda estiver lá.
+#define ArqChave FileOpen(AddBackslash(SourcePath) + "..\lib\data\atualizacao\chave_atualizacao.dart")
+#if !ArqChave
+  #error Não achei lib\data\atualizacao\chave_atualizacao.dart.
+#endif
+#define ChavePendente 0
+#sub LerLinhaChave
+  #define LinhaChave FileRead(ArqChave)
+  #if Pos("CHAVE_PUBLICA_" + "PENDENTE", LinhaChave) > 0
+    #define public ChavePendente 1
+  #endif
+#endsub
+#for {0; !FileEof(ArqChave); 0} LerLinhaChave
+#expr FileClose(ArqChave)
+#if ChavePendente
+  #error VNEXUS TV: a chave pública da atualização ainda está pendente (PAI-05). Grave a chave e o chave_id do painel em lib\data\atualizacao\chave_atualizacao.dart e refaça o build de release antes de gerar o instalador.
+#endif
+
 [Setup]
 ; AppId fixo: NUNCA mude. É ele que faz a nova versão instalar por cima da antiga.
 AppId={{69DB6E55-89B1-402C-B9F9-115A761C5B5B}
