@@ -312,20 +312,58 @@ void main() {
         naoExecutou();
       });
 
-      test('sem a chave do painel gravada no app (marcador): recusa sempre', () async {
-        expect(chaveWindowsConfigurada, isFalse, reason: 'troque este teste quando o PAI-05 entregar a chave');
-        final r = await executarInstaladorWindows(
-          arquivo,
-          tamanho: 10,
-          sha256: certo,
-          assinatura: await assinar(resumo.bytes),
-          chaveId: idTeste,
-          executar: (c, a) async => executados.add([c, ...a]),
-          fechar: () => fechados++,
-        );
-        expect(r, isFalse);
-        naoExecutou();
+      test('chave do painel gravada (win-1): sem marcador de pendência', () {
+        expect(chaveWindowsConfigurada, isTrue);
+        expect(chaveIdWindows, 'win-1');
+        expect(base64.decode(chavePublicaWindowsBase64), hasLength(32));
       });
+    });
+  });
+
+  group('Vetores do painel (PAI-05, chave pública win-1 do app)', () {
+    final chave = SimplePublicKey(base64.decode(chavePublicaWindowsBase64), type: KeyPairType.ed25519);
+    Future<bool> confere(List<int> mensagem, String assinatura) => Ed25519().verify(
+          mensagem,
+          signature: Signature(base64.decode(assinatura), publicKey: chave),
+        );
+    const shaTexto = '000a3559062a8032c89e27947704fdd1f29943383173748a95e5a3c4bb28a7e1';
+    const assTexto = 'kdGyzBNJtiWw1qKQZTlWeztSSSuQbNOdnUUfrnukp2Hy/W0iScyMmjO3+M5GmCVgtst+wzjTyrv71nN14TzXDQ==';
+    const shaExe = 'a7754add0394525a4db22e07cfbade31381a319dd1f3a89fdb6d4292d7ba71f0';
+    const assExe = '3QIvt4kNn14lJvqFBwOgPeJCYMVNm+sAjhViyoyZsFOdtag9P2kIr9OhpU0VDXL0taE8qqyfU6WVhS96BW5kCQ==';
+
+    test('o sha256 do texto "VNEXUS TV" é o do vetor', () {
+      expect(sha256.convert(utf8.encode('VNEXUS TV')).toString(), shaTexto);
+    });
+
+    test('as duas assinaturas do painel conferem', () async {
+      expect(await confere(_hexParaBytes(shaTexto), assTexto), isTrue);
+      expect(await confere(_hexParaBytes(shaExe), assExe), isTrue);
+    });
+
+    test('trocadas, com 1 bit alterado ou sobre o texto hexadecimal: recusadas', () async {
+      expect(await confere(_hexParaBytes(shaTexto), assExe), isFalse);
+      final b = base64.decode(assTexto);
+      b[0] ^= 0x01;
+      expect(await confere(_hexParaBytes(shaTexto), base64.encode(b)), isFalse);
+      expect(await confere(utf8.encode(shaTexto), assTexto), isFalse);
+    });
+
+    test('pela conferência do app: arquivo "VNEXUS TV" com a assinatura do painel executa', () async {
+      final pasta = Directory.systemTemp.createTempSync('vn_vetor');
+      addTearDown(() => pasta.deleteSync(recursive: true));
+      final f = File('${pasta.path}/vetor.exe')..writeAsBytesSync(utf8.encode('VNEXUS TV'));
+      var executou = 0;
+      final r = await executarInstaladorWindows(
+        f,
+        tamanho: 9,
+        sha256: shaTexto.toUpperCase(),
+        assinatura: assTexto,
+        chaveId: 'win-1',
+        executar: (c, a) async => executou++,
+        fechar: () {},
+      );
+      expect(r, isTrue);
+      expect(executou, 1);
     });
   });
 
@@ -479,3 +517,7 @@ class _ApiFalsa implements HttpClientAdapter {
   @override
   void close({bool force = false}) {}
 }
+
+List<int> _hexParaBytes(String hex) => [
+      for (var i = 0; i < hex.length; i += 2) int.parse(hex.substring(i, i + 2), radix: 16),
+    ];
