@@ -13,6 +13,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/device/device_profile.dart';
 import '../../core/versao.dart';
 import '../local/preferences.dart';
+import 'instalador_windows.dart';
 import 'versao_publicada.dart';
 
 /// Texto exato quando o APK baixado não confere (tamanho/sha256) ou falhou.
@@ -82,7 +83,7 @@ class AtualizacaoController extends Notifier<EstadoAtualizacao> with WidgetsBind
   static const _chaveDispensado = 'atualizacao.build_dispensado';
   static const _intervalo = Duration(minutes: 30);
   static const _limite = Duration(seconds: 10);
-  static const _arquivo = 'vnexus-tv-atualizacao.apk';
+  static String get _arquivo => Platform.isWindows ? 'vnexus-tv-atualizacao.exe' : 'vnexus-tv-atualizacao.apk';
 
   DateTime? _ultima;
   bool _verificando = false;
@@ -104,10 +105,10 @@ class AtualizacaoController extends Notifier<EstadoAtualizacao> with WidgetsBind
     return const EstadoAtualizacao();
   }
 
-  /// Só no Android instalado de verdade (o teste não tem build). No Windows a
-  /// plataforma já sai `windows` ([plataformaDaApi]), mas a checagem fica
-  /// desligada até existir instalador e o painel aceitar `windows` em Versões.
-  bool get _ativo => !kIsWeb && Platform.isAndroid && int.tryParse(AppVersao.build) != null;
+  /// Android e Windows instalados de verdade (o teste não tem build). No
+  /// Windows a plataforma sai `windows` ([plataformaDaApi]) e o arquivo é o
+  /// instalador Inno Setup ([executarInstaladorWindows]).
+  bool get _ativo => !kIsWeb && (Platform.isAndroid || Platform.isWindows) && int.tryParse(AppVersao.build) != null;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -203,6 +204,13 @@ class AtualizacaoController extends Notifier<EstadoAtualizacao> with WidgetsBind
   Future<void> _instalarBaixado() async {
     final v = state.publicada;
     final f = File(await _caminhoApk());
+    if (v != null && Platform.isWindows) {
+      // Confere tamanho e sha256; só então executa o instalador e fecha o app.
+      if (!await executarInstaladorWindows(f, tamanho: v.tamanho, sha256: v.sha256)) {
+        state = state.copyWith(erro: msgFalhaDownload);
+      }
+      return;
+    }
     if (v == null || !await arquivoConfere(f, tamanho: v.tamanho, sha256: v.sha256)) {
       state = state.copyWith(precisaPermissao: false);
       return;

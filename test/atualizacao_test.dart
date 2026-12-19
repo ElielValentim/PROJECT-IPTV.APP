@@ -1,12 +1,15 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vnexus_tv/core/device/device_profile.dart';
 import 'package:vnexus_tv/data/atualizacao/atualizacao_controller.dart';
+import 'package:vnexus_tv/data/atualizacao/instalador_windows.dart';
 import 'package:vnexus_tv/data/atualizacao/versao_publicada.dart';
 import 'package:vnexus_tv/data/supabase/acesso_controller.dart';
 import 'package:vnexus_tv/data/supabase/regras_acesso.dart';
@@ -132,6 +135,110 @@ void main() {
       expect(await arquivoConfere(f, tamanho: 11, sha256: certo), isFalse);
       expect(await arquivoConfere(f, tamanho: 10, sha256: 'ab' * 32), isFalse);
       expect(await arquivoConfere(File('${pasta.path}/nao.apk'), tamanho: 10), isFalse);
+    });
+  });
+
+  group('Windows: atualização automática (API simulada, sem painel e sem R2)', () {
+    const instalado = 11; // 1.0.10+11
+    VersaoPublicada w({int? build = 12, String? minima, int tamanho = 10, String? sha}) => VersaoPublicada.fromMap({
+      'plataforma': 'windows',
+      'forma_principal': 'arquivo',
+      'disponivel': true,
+      'versao': '1.0.11',
+      'codigo_build': build,
+      'versao_minima': minima,
+      'obrigatoria': minima != null,
+      'tamanho': tamanho,
+      'sha256': sha ?? 'ab' * 32,
+      'link': 'https://admintv.vnexustec.com.br/baixar/windows',
+    });
+    TipoAtualizacao decidir(VersaoPublicada p) =>
+        decidirAtualizacao(publicada: p, buildInstalado: instalado, versaoInstalada: '1.0.10');
+
+    test('publicado maior avisa; igual ou menor nunca avisa', () {
+      expect(decidir(w(build: 12)), TipoAtualizacao.disponivel);
+      expect(decidir(w(build: 11)), TipoAtualizacao.nada);
+      expect(decidir(w(build: 10)), TipoAtualizacao.nada);
+    });
+
+    test('versao_minima maior bloqueia; com o build publicado já instalado, nunca bloqueia', () {
+      expect(decidir(w(build: 12, minima: '1.0.11')), TipoAtualizacao.obrigatoria);
+      expect(decidir(w(build: 11, minima: '1.0.11')), TipoAtualizacao.nada);
+      expect(decidir(w(build: 10, minima: '9.9.9')), TipoAtualizacao.nada);
+    });
+
+    test('consulta /api/publico/versoes/windows e lê o link /baixar/windows', () async {
+      final api = _ApiFalsa({
+        'plataforma': 'windows',
+        'disponivel': true,
+        'forma_principal': 'arquivo',
+        'versao': '1.0.11',
+        'codigo_build': 12,
+        'versao_minima': null,
+        'tamanho': 27994818,
+        'sha256': 'AB' * 32,
+        'link': 'https://admintv.vnexustec.com.br/baixar/windows',
+        'notas': 'Correções e melhorias',
+      });
+      final dio = Dio()..httpClientAdapter = api;
+      final v = await buscarVersaoPublicada(dio, '$urlVersoes/${plataformaDaApi('windows')}');
+      expect(api.pedidos.single.path, '/api/publico/versoes/windows');
+      expect(v!.codigoBuild, 12);
+      expect(v.tamanho, 27994818);
+      expect(v.sha256, 'ab' * 32);
+      expect(v.link, 'https://admintv.vnexustec.com.br/baixar/windows');
+      expect(decidir(v), TipoAtualizacao.disponivel);
+    });
+
+    group('instalador baixado', () {
+      late Directory pasta;
+      late File arquivo;
+      final conteudo = utf8.encode('VNEXUS-EXE');
+      final certo = sha256.convert(conteudo).toString();
+      late List<List<String>> executados;
+      late int fechados;
+      setUp(() {
+        pasta = Directory.systemTemp.createTempSync('vn_exe');
+        arquivo = File('${pasta.path}/vnexus-tv-atualizacao.exe')..writeAsBytesSync(conteudo);
+        executados = [];
+        fechados = 0;
+      });
+      tearDown(() => pasta.deleteSync(recursive: true));
+
+      Future<bool> rodar({int? tamanho, String? sha}) => executarInstaladorWindows(
+            arquivo,
+            tamanho: tamanho,
+            sha256: sha,
+            executar: (c, a) async => executados.add([c, ...a]),
+            fechar: () => fechados++,
+          );
+
+      test('conferido: executa em silêncio e fecha o app', () async {
+        expect(await rodar(tamanho: 10, sha: certo), isTrue);
+        expect(executados.single, [arquivo.path, '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS']);
+        expect(fechados, 1);
+      });
+
+      test('sha256 diferente: não executa e apaga o arquivo', () async {
+        expect(await rodar(tamanho: 10, sha: 'ab' * 32), isFalse);
+        expect(executados, isEmpty);
+        expect(fechados, 0);
+        expect(arquivo.existsSync(), isFalse);
+      });
+
+      test('tamanho diferente: não executa e apaga o arquivo', () async {
+        expect(await rodar(tamanho: 11, sha: certo), isFalse);
+        expect(executados, isEmpty);
+        expect(fechados, 0);
+        expect(arquivo.existsSync(), isFalse);
+      });
+
+      test('sem tamanho ou sem sha256 na API: não executa', () async {
+        expect(await rodar(tamanho: null, sha: certo), isFalse);
+        arquivo.writeAsBytesSync(conteudo);
+        expect(await rodar(tamanho: 10, sha: null), isFalse);
+        expect(executados, isEmpty);
+      });
     });
   });
 
@@ -266,4 +373,22 @@ class _AtualizacaoFixa extends AtualizacaoController {
 
   @override
   Future<void> agoraNao() async {}
+}
+
+/// Painel falso: responde o JSON dado a qualquer pedido e guarda o endereço.
+class _ApiFalsa implements HttpClientAdapter {
+  _ApiFalsa(this.corpo);
+  final Map<String, dynamic> corpo;
+  final pedidos = <Uri>[];
+
+  @override
+  Future<ResponseBody> fetch(RequestOptions options, Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
+    pedidos.add(options.uri);
+    return ResponseBody.fromBytes(utf8.encode(jsonEncode(corpo)), 200, headers: {
+      Headers.contentTypeHeader: ['application/json'],
+    });
+  }
+
+  @override
+  void close({bool force = false}) {}
 }
