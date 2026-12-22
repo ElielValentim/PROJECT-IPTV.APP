@@ -62,12 +62,18 @@ void main() {
       expect(n.isTv, isTrue);
       expect(n.marca, 'PC');
     });
-    test('versão do Windows: build decide entre 10 e 11', () {
-      expect(DeviceProfile.versaoWindows(produto: 'Windows 10 Home Single Language', versaoExibida: '25H2', build: 26300),
-          'Windows 11 Home Single Language 25H2 (build 26300)');
-      expect(DeviceProfile.versaoWindows(produto: 'Windows 10 Pro', versaoExibida: '22H2', build: 19045),
-          'Windows 10 Pro 22H2 (build 19045)');
-      expect(DeviceProfile.versaoWindows(produto: '', versaoExibida: '', build: 1), 'Windows (build 1)');
+    test('versão do Windows: build decide entre 10 e 11 e cabe nos 20 caracteres do painel', () {
+      String v(String produto, String exibida, int build) {
+        final t = DeviceProfile.versaoWindows(produto: produto, versaoExibida: exibida, build: build);
+        expect(t.length, lessThanOrEqualTo(20), reason: t);
+        return t;
+      }
+
+      expect(v('Windows 10 Home Single Language', '25H2', 26300), 'Win 11 25H2 (26300)');
+      expect(v('Windows 10 Pro', '22H2', 19045), 'Win 10 22H2 (19045)');
+      expect(v('Windows Server 2022 Standard', '21H2', 20348), 'Win 21H2 (20348)');
+      expect(v('', '', 1), 'Win (1)');
+      v('Windows 10 Pro', 'versão inesperada', 26300);
     });
   });
 }

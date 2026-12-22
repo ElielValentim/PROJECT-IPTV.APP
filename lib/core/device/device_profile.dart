@@ -149,14 +149,14 @@ class DeviceProfile {
     );
   }
 
-  /// Versão do Windows para as falhas de reprodução, ex.:
-  /// `Windows 11 Home Single Language 25H2 (build 26300)`. O nome que o
-  /// registro dá ao produto diz "Windows 10" também no 11; o build decide.
+  /// Versão do Windows para as falhas de reprodução, ex.: `Win 11 25H2 (26300)`.
+  /// Curta porque o painel corta `versao_android` em 20 caracteres. O registro
+  /// diz "Windows 10" também no 11; o build decide.
   static String versaoWindows({required String produto, required String versaoExibida, required int build}) {
-    var nome = produto.trim().isEmpty ? 'Windows' : produto.trim();
-    if (build >= 22000) nome = nome.replaceFirst('Windows 10', 'Windows 11');
-    final v = versaoExibida.trim();
-    return '$nome${v.isEmpty ? '' : ' $v'} (build $build)';
+    var numero = RegExp(r'^Windows (\d+)').firstMatch(produto.trim())?.group(1) ?? '';
+    if (numero == '10' && build >= 22000) numero = '11';
+    final texto = ['Win', numero, versaoExibida.trim(), '($build)'].where((t) => t.isNotEmpty).join(' ');
+    return texto.length <= 20 ? texto : texto.substring(0, 20);
   }
 
   /// Regras de detecção no Android (isoladas para teste).
