@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../theme/vn_tokens.dart';
+import '../../tv/entrada_windows.dart';
 import '../../tv/tv_keys.dart';
 import 'vn_animacoes.dart';
 import 'vn_base.dart';
@@ -178,6 +179,7 @@ class _VnCoverflowState extends State<VnCoverflow> with SingleTickerProviderStat
   Timer? _auto;
   bool _focado = false;
   bool _dedo = false; // `cf.matches(':hover')` no toque
+  bool _mouse = false; // `cf.matches(':hover')` com o mouse (Windows)
   double? _x0;
 
   List<VnDestaque> get _itens => widget.itens.length > 7 ? widget.itens.sublist(0, 7) : widget.itens;
@@ -207,7 +209,7 @@ class _VnCoverflowState extends State<VnCoverflow> with SingleTickerProviderStat
     if (widget.autoplay) {
       // `setInterval(()=>{if(cf.matches(':hover')||cf.contains(document.activeElement))return;S.cfI++;…},4500)`
       _auto = Timer.periodic(VnAnim.autoCoverflow, (_) {
-        if (!mounted || _n < 2 || _focado || _dedo) return;
+        if (!mounted || _n < 2 || _focado || _dedo || _mouse) return;
         _ir(1);
       });
     }
@@ -306,12 +308,14 @@ class _VnCoverflowState extends State<VnCoverflow> with SingleTickerProviderStat
     // desenho do cartão (RepaintBoundary) é reaproveitado.
     final cartoes = [
       for (var k = 0; k < _n; k++)
-        GestureDetector(
-          onTap: () => k == _atual ? widget.onAbrir(_itens[k]) : _irPara(k),
-          child: _CartaoCf(
-            item: _itens[k],
-            // `.cf .it` não anima o box-shadow: o foco troca a sombra na hora.
-            foco: k == _atual && anelFoco ? acc : null,
+        SobreMouse(
+          construtor: (_, sobre) => GestureDetector(
+            onTap: () => k == _atual ? widget.onAbrir(_itens[k]) : _irPara(k),
+            child: _CartaoCf(
+              item: _itens[k],
+              // `.cf .it` não anima o box-shadow: o foco troca a sombra na hora.
+              foco: (k == _atual && anelFoco) || sobre ? acc : null,
+            ),
           ),
         ),
     ];
@@ -386,7 +390,10 @@ class _VnCoverflowState extends State<VnCoverflow> with SingleTickerProviderStat
         }
       },
       // `pointerdown`/`pointerup`: deslizar mais de 30 px troca o cartão.
-      child: Listener(
+      child: SobreMouse(
+        ativo: false,
+        aoMudar: (s) => _mouse = s,
+        construtor: (_, _) => Listener(
         onPointerDown: (e) {
           _x0 = e.position.dx;
           _dedo = true;
@@ -458,6 +465,7 @@ class _VnCoverflowState extends State<VnCoverflow> with SingleTickerProviderStat
               ],
             ),
           ],
+        ),
         ),
       ),
     );

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../../features/player/diagnostico_player.dart';
+import '../conexao/medidas.dart';
 import 'classificacao_falha.dart';
 
 /// Uma ocorrência de falha de reprodução (só falhas; o que funciona não gera nada).
@@ -25,6 +26,9 @@ class RegistroFalha {
     required this.modeloAparelho,
     required this.versaoAndroid,
     required this.deviceId,
+    this.causaProvavel,
+    this.travamentos,
+    this.tempoParadoMs,
   });
 
   /// Hora do servidor estimada (decisão 13), em UTC.
@@ -52,8 +56,14 @@ class RegistroFalha {
   /// O mesmo `device_id` de `verificar_acesso`.
   final String deviceId;
 
+  /// Contrato §9.2 (APP-16). Guardados na fila, mas só enviados com
+  /// [envioConexaoLigado].
+  final String? causaProvavel;
+  final int? travamentos;
+  final int? tempoParadoMs;
+
   /// Campos do contrato (O-QUE-O-APP-PRECISA-LER §6), e só eles.
-  Map<String, Object?> paraRpc() => {
+  Map<String, Object?> paraRpc({bool comConexao = false}) => {
         'ocorrido_em': ocorridoEm.toUtc().toIso8601String(),
         'categoria': categoria.name,
         'codigo': codigo,
@@ -71,6 +81,11 @@ class RegistroFalha {
         'modelo_aparelho': modeloAparelho,
         'versao_android': versaoAndroid,
         'device_id': deviceId,
+        if (comConexao) ...{
+          'causa_provavel': ?causaProvavel,
+          'travamentos': ?travamentos,
+          'tempo_parado_ms': ?tempoParadoMs,
+        },
       };
 
   /// Lê também o formato antigo da fila (com `aparelho_id`, `repeticoes`,
@@ -93,6 +108,9 @@ class RegistroFalha {
         modeloAparelho: (m['modelo_aparelho'] as String?) ?? '',
         versaoAndroid: (m['versao_android'] as String?) ?? '',
         deviceId: (m['device_id'] as String?) ?? (m['aparelho_id'] as String?) ?? '',
+        causaProvavel: m['causa_provavel'] as String?,
+        travamentos: (m['travamentos'] as num?)?.toInt(),
+        tempoParadoMs: (m['tempo_parado_ms'] as num?)?.toInt(),
       );
 }
 
@@ -137,8 +155,11 @@ class RpcIndisponivel implements Exception {
 
 /// Fila local das falhas (uma ocorrência por item) dos últimos 15 dias.
 class FilaFalhas {
-  FilaFalhas(this._armazem);
+  FilaFalhas(this._armazem, {this.comConexao = envioConexaoLigado});
   final ArmazemFalhas _armazem;
+
+  /// Envia também a causa provável e os travamentos.
+  final bool comConexao;
 
   static const validade = Duration(days: 15);
   static const maxDiferentesPorDia = 50;
@@ -161,7 +182,7 @@ class FilaFalhas {
     return _itens = lista;
   }
 
-  Future<void> _salvar() async => _armazem.gravar(jsonEncode([for (final r in _itens!) r.paraRpc()]));
+  Future<void> _salvar() async => _armazem.gravar(jsonEncode([for (final r in _itens!) r.paraRpc(comConexao: true)]));
 
   static String _dia(DateTime d) => d.toUtc().toIso8601String().substring(0, 10);
   static String _chave(RegistroFalha r) => '${_dia(r.ocorridoEm)}|${r.tipoConteudo}|${r.conteudoId}|${r.codigo}';
@@ -203,7 +224,7 @@ class FilaFalhas {
       final lote = lista.take(tamanhoLote).toList();
       Object? resposta;
       try {
-        resposta = await rpc([for (final r in lote) r.paraRpc()]);
+        resposta = await rpc([for (final r in lote) r.paraRpc(comConexao: comConexao)]);
       } catch (_) {
         break;
       }

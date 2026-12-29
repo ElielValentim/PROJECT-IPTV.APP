@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/device/device_profile.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/tv/entrada_windows.dart';
 import '../../core/tv/focus_card.dart';
 import '../../core/utils/texto.dart';
 import '../../core/widgets/comuns.dart';
@@ -198,7 +199,13 @@ class _GuiaScreenState extends ConsumerState<GuiaScreen> {
 
         return LayoutBuilder(builder: (context, c) {
           _larguraVisivel = c.maxWidth - larguraCanal - (isTv ? 56 : 16);
-          return GestureDetector(
+          return RodaLateral(
+            // Windows: Shift + roda (ou roda lateral) anda nos horários.
+            aoAndar: (dx) => setState(() {
+              final maximo = _horasJanela * 60 * pxMin - _larguraVisivel;
+              _deslocamento = (_deslocamento + dx).clamp(0, maximo < 0 ? 0 : maximo);
+            }),
+            child: GestureDetector(
             onHorizontalDragUpdate: isTv
                 ? null
                 : (g) => setState(() {
@@ -346,6 +353,7 @@ class _GuiaScreenState extends ConsumerState<GuiaScreen> {
                   ),
                 ],
               ),
+            ),
             ),
           );
         });

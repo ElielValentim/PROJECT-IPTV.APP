@@ -87,8 +87,9 @@ class Sincronizador {
   M3uNet _m3u(ListaConfig l) =>
       M3uNet(http: http, versaoApp: versaoApp, userAgentConfigurado: _uaConfigurado(l));
 
-  /// Atualiza a lista inteira, informando o progresso.
-  Stream<ProgressoSync> sincronizar(ListaConfig lista, {bool incluirEpg = true}) async* {
+  /// Atualiza a lista inteira, informando o progresso. Com [fonteMudou], os
+  /// favoritos e o progresso são procurados pelo nome no catálogo novo.
+  Stream<ProgressoSync> sincronizar(ListaConfig lista, {bool incluirEpg = true, bool fonteMudou = false}) async* {
     if (lista.tipo == TipoLista.mac) {
       throw const AppException('Listas do tipo Portal MAC chegam na próxima versão.');
     }
@@ -174,6 +175,7 @@ class Sincronizador {
         .substituirCatalogo(
           lista.id,
           catalogo,
+          fonteMudou: fonteMudou,
           progresso: (f) => ctrlSalvar.add(
             ProgressoSync(EtapaSync.salvando, 'Organizando o catálogo…', fracao: f),
           ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../tv/entrada_windows.dart';
 import 'app_colors.dart';
 
 /// Estilos de texto com fontes variáveis (Sora e Unbounded embutidas em assets).
@@ -91,7 +92,8 @@ ThemeData construirTema(Color destaque) {
     splashFactory: NoSplash.splashFactory,
     highlightColor: Colors.transparent,
     splashColor: Colors.transparent,
-    hoverColor: Colors.transparent,
+    // Mouse em cima de linhas e itens do Material: só no Windows (APP-17).
+    hoverColor: entradaWindows ? const Color(0x14FFFFFF) : Colors.transparent,
     // Troca de tela instantânea (o `go()` do protótipo só redesenha).
     pageTransitionsTheme: const PageTransitionsTheme(
       builders: {
@@ -143,6 +145,7 @@ ThemeData construirTema(Color destaque) {
     // Botões no padrão do protótipo (.btn.pri / .btn): cantos 14, texto 14/600.
     filledButtonTheme: FilledButtonThemeData(
       style: ButtonStyle(
+        overlayColor: _sobreBotao,
         backgroundColor: WidgetStateProperty.resolveWith(
           (s) => s.contains(WidgetState.disabled) ? AppColors.card : destaque,
         ),
@@ -172,6 +175,7 @@ ThemeData construirTema(Color destaque) {
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: ButtonStyle(
+        overlayColor: _sobreBotao,
         foregroundColor: const WidgetStatePropertyAll(AppColors.tx),
         iconColor: const WidgetStatePropertyAll(AppColors.tx),
         backgroundColor: WidgetStateProperty.resolveWith(
@@ -195,6 +199,7 @@ ThemeData construirTema(Color destaque) {
     ),
     textButtonTheme: TextButtonThemeData(
       style: ButtonStyle(
+        overlayColor: _sobreBotao,
         foregroundColor: WidgetStatePropertyAll(destaque),
         textStyle: WidgetStatePropertyAll(AppText.sora(14, peso: 600)),
         backgroundColor: WidgetStateProperty.resolveWith(
@@ -211,6 +216,7 @@ ThemeData construirTema(Color destaque) {
     ),
     iconButtonTheme: IconButtonThemeData(
       style: ButtonStyle(
+        overlayColor: _sobreBotao,
         foregroundColor: const WidgetStatePropertyAll(AppColors.tx),
         backgroundColor: WidgetStateProperty.resolveWith(
           (s) => s.contains(WidgetState.focused)
@@ -287,6 +293,11 @@ ThemeData construirTema(Color destaque) {
   );
 }
 
+/// Botões do Material com o mouse em cima, só no Windows (`null` = como sempre foi).
+WidgetStateProperty<Color?>? get _sobreBotao => entradaWindows
+    ? WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.hovered) ? const Color(0x2EFFFFFF) : null)
+    : null;
+
 /// Transição de página nenhuma (troca de tela instantânea, como no protótipo).
 class SemTransicao extends PageTransitionsBuilder {
   const SemTransicao();
@@ -308,5 +319,9 @@ class VnRolagem extends MaterialScrollBehavior {
   const VnRolagem();
 
   @override
-  Widget buildOverscrollIndicator(BuildContext context, Widget child, ScrollableDetails details) => child;
+  Widget buildOverscrollIndicator(BuildContext context, Widget child, ScrollableDetails details) {
+    if (!entradaWindows || axisDirectionToAxis(details.direction) != Axis.horizontal) return child;
+    final lista = context is StatefulElement ? context.state : null;
+    return lista is ScrollableState ? RodaHorizontal(lista: lista, child: child) : child;
+  }
 }

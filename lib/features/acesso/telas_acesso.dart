@@ -12,6 +12,7 @@ import '../../data/atualizacao/atualizacao_controller.dart';
 import '../../data/supabase/acesso_controller.dart';
 import '../../data/supabase/auth_repository.dart';
 import '../../data/supabase/modelos_acesso.dart';
+import '../../data/supabase/regras_acesso.dart';
 import '../atualizacao/telas_atualizacao.dart';
 import 'layout_acesso.dart';
 
@@ -101,6 +102,27 @@ class VencidoScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final info = ref.watch(acessoProvider.select((a) => a.info));
+    final teste = info?.testeAte;
+    if (teste != null) {
+      return LayoutAcesso(
+        icone: Icons.event_busy_rounded,
+        corIcone: VnCor.erro,
+        titulo: 'Seu teste grátis terminou',
+        mensagem:
+            'Para continuar usando o VNEXUS TV, assine pelo WhatsApp: assim que o '
+            'pagamento for registrado, o app libera sozinho.',
+        mensagemWhatsapp: 'Olá! Meu teste grátis do VNEXUS TV terminou e quero assinar. Usuário: ${info?.usuario ?? ''}',
+        rotuloWhatsapp: 'Assinar pelo WhatsApp',
+        botaoNoWindows: true,
+        filhos: [
+          LinhaInfo('Usuário', info?.usuario ?? '—'),
+          LinhaInfo('Plano', info?.planoNome ?? 'Teste grátis'),
+          LinhaInfo('Terminou em', RegrasAcesso.dataHoraBr(teste), corValor: VnCor.erro),
+          const SizedBox(height: 18),
+          const _AcoesAcesso(rotuloVerificar: 'Já paguei — verificar'),
+        ],
+      );
+    }
     return LayoutAcesso(
       icone: Icons.event_busy_rounded,
       corIcone: VnCor.erro,

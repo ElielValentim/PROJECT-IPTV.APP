@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -17,6 +20,9 @@ final supabaseProvider = Provider<SupabaseClient?>((ref) {
 
 /// Texto exato quando o admin desligou "Novos cadastros" no painel.
 const msgCadastrosDesativados = 'Novos cadastros estão desativados no momento.';
+
+const msgSenhaSemInternet = 'Conecte-se à internet para alterar a senha.';
+const msgSenhaIgual = 'A nova senha precisa ser diferente da atual.';
 
 /// Regras do nome de usuário: minúsculas, letras/números/ponto/sublinhado, 3 a 24.
 final regexUsuario = RegExp(r'^[a-z0-9._]{3,24}$');
@@ -129,6 +135,43 @@ class AuthRepository {
     return r == true;
   }
 
+  /// Troca a senha de quem está conectado, conferindo antes a [atual]. Com a
+  /// senha atual errada o servidor recusa e a sessão existente continua.
+  Future<void> alterarSenha(String atual, String nova) async {
+    const prazo = Duration(seconds: 15);
+    final email = _c.auth.currentUser?.email;
+    if (email == null) throw const AppException('Entre de novo na sua conta para alterar a senha.');
+    try {
+      await _c.auth.signInWithPassword(email: email, password: atual).timeout(prazo);
+    } on AuthException catch (e) {
+      if (_semRede(e)) throw const AppException(msgSenhaSemInternet);
+      final m = e.message.toLowerCase();
+      if (e.code == 'invalid_credentials' || m.contains('invalid login') || m.contains('invalid credentials')) {
+        throw const AppException('A senha atual está incorreta.');
+      }
+      throw AppException(_traduzirAuth(e));
+    } on Exception catch (e) {
+      throw AppException(_semRede(e) ? msgSenhaSemInternet : mensagemAmigavel(e));
+    }
+    try {
+      await _c.auth.updateUser(UserAttributes(password: nova)).timeout(prazo);
+    } on AuthException catch (e) {
+      if (_semRede(e)) throw const AppException(_msgSenhaSemConfirmacao);
+      if (e is AuthWeakPasswordException) throw const AppException('Esta senha é fácil de adivinhar. Escolha outra.');
+      throw AppException(_traduzirAuth(e));
+    } on Exception catch (e) {
+      throw AppException(_semRede(e) ? _msgSenhaSemConfirmacao : mensagemAmigavel(e));
+    }
+  }
+
+  /// O pedido da troca saiu, mas a resposta não chegou: ela pode ter valido.
+  static const _msgSenhaSemConfirmacao =
+      'A conexão caiu antes da confirmação. Tente de novo. Se a senha atual não for aceita, a nova já está valendo.';
+
+  /// Sem resposta do servidor (o gotrue embrulha a falha de rede sem código HTTP).
+  static bool _semRede(Object e) =>
+      e is SocketException || e is TimeoutException || (e is AuthRetryableFetchException && e.statusCode == null);
+
   Future<void> sair() async {
     try {
       await _sb?.auth.signOut();
@@ -142,6 +185,9 @@ class AuthRepository {
     if (m.contains('invalid login') || m.contains('invalid credentials')) {
       return 'Usuário ou senha incorretos.';
     }
+    if (e.code == 'same_password' || m.contains('different from the old password')) return msgSenhaIgual;
+    // Conta com verificação em 2 etapas (administrador): o app não faz a 2ª etapa.
+    if (e.code == 'insufficient_aal' || m.contains('aal2')) return 'Altere a senha desta conta pelo suporte.';
     if (m.contains('already registered') || m.contains('already been registered') ||
         m.contains('user already exists')) {
       return 'Este nome de usuário já está em uso.';
@@ -163,7 +209,7 @@ class AuthRepository {
     if (m.contains('email not confirmed')) {
       return 'Conta aguardando confirmação no servidor. Fale com o suporte.';
     }
-    if (m.contains('rate limit') || m.contains('too many')) {
+    if (e.statusCode == '429' || m.contains('rate limit') || m.contains('too many') || m.contains('for security purposes')) {
       return 'Muitas tentativas. Aguarde alguns minutos e tente de novo.';
     }
     if (m.contains('network') || m.contains('socket') || m.contains('failed host lookup')) {

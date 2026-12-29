@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../theme/vn_tokens.dart';
+import '../../tv/entrada_windows.dart';
 import '../../tv/tv_keys.dart';
 import 'vn_animacoes.dart';
 
@@ -47,6 +48,8 @@ class VnFoco extends StatefulWidget {
     this.onKey,
     this.alinhamento = 0.5,
     this.anel = true,
+    this.onSobre,
+    this.focoNoClique = true,
   });
 
   final Widget child;
@@ -61,12 +64,37 @@ class VnFoco extends StatefulWidget {
   final double alinhamento;
   final bool anel;
 
+  /// Windows: o cursor entrou ou saiu do item.
+  final ValueChanged<bool>? onSobre;
+
+  /// Windows: o clique também leva o foco do teclado para o item.
+  final bool focoNoClique;
+
   @override
   State<VnFoco> createState() => _VnFocoState();
 }
 
 class _VnFocoState extends State<VnFoco> {
   bool _focado = false;
+  FocusNode? _proprio;
+  bool _clicou = false;
+
+  /// Só o Windows precisa do nó (para focar no clique).
+  FocusNode? get _no => widget.focusNode ?? (entradaWindows ? _proprio ??= FocusNode() : null);
+
+  @override
+  void dispose() {
+    _proprio?.dispose();
+    super.dispose();
+  }
+
+  void _clique() {
+    if (entradaWindows && widget.focoNoClique) {
+      _clicou = !_focado; // focar pelo mouse não rola a tela
+      _no?.requestFocus();
+    }
+    widget.onTap!();
+  }
 
   KeyEventResult _tecla(FocusNode n, KeyEvent e) {
     final r = widget.onKey?.call(e);
@@ -90,26 +118,33 @@ class _VnFocoState extends State<VnFoco> {
     final tv = VnModo.ehTv(context);
     final ativo = _focado && widget.anel && _modoTeclado;
     return Focus(
-      focusNode: widget.focusNode,
+      focusNode: _no,
       autofocus: widget.autofocus,
       onKeyEvent: _tecla,
       onFocusChange: (f) {
+        final clicou = _clicou;
+        _clicou = false;
         setState(() => _focado = f);
         widget.onFocusChange?.call(f);
         // Rola até o item só quando o foco veio do controle/teclado (`scrollIntoApp` do protótipo).
-        if (f && _modoTeclado) {
+        if (f && _modoTeclado && !clicou) {
           Scrollable.ensureVisible(context, alignment: widget.alinhamento, duration: VnAnim.foco, curve: VnAnim.curvaFoco);
         }
       },
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        onLongPress: widget.onLongPress,
-        child: AnimatedScale(
-          scale: ativo && tv ? widget.escala : 1,
-          duration: VnAnim.foco,
-          curve: VnAnim.curvaFoco,
-          child: VnAnelFoco(ativo: ativo, tv: tv, raio: widget.raio, child: widget.child),
+      child: SobreMouse(
+        ativo: widget.onTap != null,
+        aoMudar: widget.onSobre,
+        construtor: (_, sobre) => GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap == null ? null : _clique,
+          onLongPress: widget.onLongPress,
+          child: AnimatedScale(
+            scale: ativo && tv ? widget.escala : 1,
+            duration: VnAnim.foco,
+            curve: VnAnim.curvaFoco,
+            // Mouse em cima (Windows): anel fino, sem brilho; o do foco continua o da TV.
+            child: VnAnelFoco(ativo: ativo || sobre, tv: tv && (ativo || !sobre), raio: widget.raio, child: widget.child),
+          ),
         ),
       ),
     );
@@ -397,17 +432,19 @@ class _VnAoVivoState extends State<VnAoVivo> {
 
 /// `.iconbtn` — botão redondo de 42 px.
 class VnIconButton extends StatelessWidget {
-  const VnIconButton({super.key, required this.icone, required this.onTap, this.dica, this.tamanho = VnTam.iconBtn});
+  const VnIconButton({super.key, required this.icone, required this.onTap, this.dica, this.tamanho = VnTam.iconBtn, this.focusNode});
   final IconData icone;
   final VoidCallback onTap;
   final String? dica;
   final double tamanho;
+  final FocusNode? focusNode;
 
   @override
   Widget build(BuildContext context) => Tooltip(
     message: dica ?? '',
     child: VnFoco(
       raio: tamanho,
+      focusNode: focusNode,
       onTap: onTap,
       child: Container(
         width: tamanho,
@@ -580,7 +617,10 @@ class VnTituloSecao extends StatelessWidget {
         if (prefixo != null) ...[prefixo!, const SizedBox(width: 10)],
         Expanded(child: Text(titulo, style: tv ? VnTipo.secaoTv() : VnTipo.secaoCel())),
         if (mais != null)
-          GestureDetector(onTap: onMais, child: Text(mais!, style: VnTipo.sora(12, cor: VnCor.mu))),
+          SobreMouse(
+            construtor: (_, sobre) =>
+                GestureDetector(onTap: onMais, child: Text(mais!, style: VnTipo.sora(12, cor: sobre ? VnCor.tx : VnCor.mu))),
+          ),
       ],
     ),
   );

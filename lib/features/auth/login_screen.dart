@@ -24,8 +24,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   /// Setas no Windows: Senha ↓ Entrar; nos botões, → não volta aos campos.
   static const _vizinhos = <String, Map<TraversalDirection, String?>>{
     'senha': {TraversalDirection.down: 'entrar'},
-    'entrar': {TraversalDirection.up: 'senha', TraversalDirection.right: 'criar', TraversalDirection.down: null},
-    'criar': {TraversalDirection.up: 'senha', TraversalDirection.left: 'entrar', TraversalDirection.right: null, TraversalDirection.down: null},
+    'entrar': {TraversalDirection.up: 'senha', TraversalDirection.right: 'criar', TraversalDirection.down: 'esqueci'},
+    'criar': {TraversalDirection.up: 'senha', TraversalDirection.left: 'entrar', TraversalDirection.right: null, TraversalDirection.down: 'esqueci'},
+    'esqueci': {TraversalDirection.up: 'entrar', TraversalDirection.left: null, TraversalDirection.right: null, TraversalDirection.down: null},
   };
 
   final _usuario = TextEditingController();
@@ -114,6 +115,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             if (cadastroLigado)
               VizinhosFoco.marca('criar', VnBotao(texto: 'Criar conta', onTap: _enviando ? () {} : () => context.push(Rotas.cadastro))),
           ],
+        ),
+        const SizedBox(height: 12),
+        // Fora do protótipo (APP-22). Linha própria: na TV, as setas dos outros botões não mudam.
+        Align(
+          alignment: Alignment.centerLeft,
+          child: VizinhosFoco.marca('esqueci', VnBotao(
+            texto: 'Esqueci minha senha',
+            pequeno: true,
+            onTap: _enviando ? () {} : () => context.push(Rotas.esqueciSenha, extra: _usuario.text.trim()),
+          )),
         ),
         const SizedBox(height: 14),
         Text(AppVersao.rotulo, style: VnTipo.sora(11.5, cor: VnCor.mu)),

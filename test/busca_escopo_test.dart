@@ -41,9 +41,9 @@ void main() {
   testWidgets('texto do campo acompanha a aba (Início continua o do protótipo)', (t) async {
     for (final (e, dica) in [
       (EscopoBusca.geral, 'Canais, filmes, séries…'),
-      (EscopoBusca.filmes, 'Buscar filmes…'),
-      (EscopoBusca.series, 'Buscar séries…'),
-      (EscopoBusca.canais, 'Buscar canais…'),
+      (EscopoBusca.filmes, 'Buscar em Filmes'),
+      (EscopoBusca.series, 'Buscar em Séries'),
+      (EscopoBusca.canais, 'Buscar em Ao vivo'),
     ]) {
       await t.pumpWidget(_tela(e));
       expect(find.text(dica), findsOneWidget, reason: e.name);

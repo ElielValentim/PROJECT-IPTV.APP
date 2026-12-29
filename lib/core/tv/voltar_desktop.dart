@@ -1,8 +1,9 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../device/janela.dart';
+import 'entrada_windows.dart';
 
 /// Esc como Voltar no Windows. Na TV e no celular (Android) o Voltar é o do
 /// sistema e nada muda.
@@ -20,7 +21,7 @@ class VoltarDesktop extends StatelessWidget {
   /// Liga o comportamento. Padrão: só no Windows.
   final bool? ativo;
 
-  static bool get noWindows => !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+  static bool get noWindows => entradaWindows;
 
   static KeyEventResult _tecla(FocusNode _, KeyEvent e) {
     if (e is! KeyDownEvent || e.logicalKey != LogicalKeyboardKey.escape) return KeyEventResult.ignored;
@@ -32,14 +33,18 @@ class VoltarDesktop extends StatelessWidget {
     final ctx = FocusManager.instance.primaryFocus?.context;
     if (ctx == null) return KeyEventResult.ignored;
     if (ModalRoute.of(ctx) is PopupRoute) return KeyEventResult.ignored;
-    // Mesmo caminho do Voltar do Android: o despachante do Router (go_router).
+    voltar(ctx);
+    return KeyEventResult.handled;
+  }
+
+  /// Mesmo caminho do Voltar do Android: o despachante do Router (go_router).
+  static void voltar(BuildContext ctx) {
     final despachante = Router.maybeOf(ctx)?.backButtonDispatcher;
     if (despachante != null) {
       despachante.invokeCallback(SynchronousFuture<bool>(false));
     } else {
       Navigator.maybeOf(ctx)?.maybePop();
     }
-    return KeyEventResult.handled;
   }
 
   @override

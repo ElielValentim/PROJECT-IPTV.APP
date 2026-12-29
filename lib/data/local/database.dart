@@ -199,6 +199,22 @@ class Marcacoes extends Table {
   Set<Column> get primaryKey => {listaId, chave, tipo};
 }
 
+/// Nome e ano dos itens pessoais de uma lista que saiu ou mudou de conteúdo
+/// (APP-10). É por aqui que favoritos e "Continuar assistindo" são achados na
+/// lista nova. Nunca guarda endereço, usuário ou senha.
+@DataClassName('ReferenciaRow')
+class ReferenciasItens extends Table {
+  /// `<listaId>#antiga-<momento>`
+  TextColumn get listaId => text()();
+  TextColumn get tipo => text()(); // canal | filme | serie
+  TextColumn get extId => text()();
+  TextColumn get nome => text()();
+  IntColumn get ano => integer().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {listaId, tipo, extId};
+}
+
 @DriftDatabase(
   tables: [
     Categorias,
@@ -212,6 +228,7 @@ class Marcacoes extends Table {
     CanaisRecentes,
     SyncInfo,
     Marcacoes,
+    ReferenciasItens,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -219,12 +236,13 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'vnexus_tv'));
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onUpgrade: (m, de, para) async {
       if (de < 2) await m.createTable(marcacoes);
+      if (de < 3) await m.createTable(referenciasItens);
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA journal_mode=WAL');

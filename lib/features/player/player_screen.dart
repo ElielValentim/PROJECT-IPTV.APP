@@ -19,6 +19,8 @@ import '../../core/tv/tv_keys.dart';
 import '../../core/utils/texto.dart';
 import '../../core/widgets/comuns.dart';
 import '../../core/widgets/vn/vn.dart';
+import '../../data/conexao/teste_conexao.dart' show ReproducaoAberta;
+import '../../data/falhas/travamentos.dart';
 import '../../data/iptv/modelos.dart';
 import '../../data/local/catalogo_repository.dart';
 import '../../data/local/preferencias_vod.dart';
@@ -85,6 +87,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   /// Últimas mensagens do mpv (mascaradas) e se travou, para o registro de falhas.
   final _ultimasMpv = <String>[];
   bool _travouNoBuffer = false;
+  final _travamentos = ContadorTravamentos();
   /// Posição em que o player foi reaberto na última reconexão.
   Duration _reabertoEm = Duration.zero;
   Timer? _timerReconexao;
@@ -168,6 +171,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _indice = widget.pedido.indice.clamp(0, widget.pedido.fila.length - 1);
     _item = widget.pedido.fila[_indice];
 
+    ReproducaoAberta.abriu();
     _player = Player(
       configuration: PlayerConfiguration(
         title: 'VNEXUS TV',
@@ -260,6 +264,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       }),
       s.buffering.listen((v) {
         _bufferDesde = v ? (_bufferDesde ?? DateTime.now()) : null;
+        _travamentos.carregando(v, DateTime.now(), valendo: _viuPrimeiroQuadro && !_carregandoTitulo && _tocando);
         setState(() => _carregando = v);
       }),
       s.tracks.listen((v) {
@@ -348,6 +353,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         _tentativas = 0;
         _ultimasMpv.clear();
         _travouNoBuffer = false;
+        _travamentos.zerar();
       }
       _agora = _proximo = null;
       if (!alternativa) {
@@ -458,6 +464,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     return r ?? true;
   }
 
+  /// Pulo de posição: o carregamento logo depois não conta como travamento.
+  Future<void> _buscar(Duration posicao) {
+    _travamentos.pulou(DateTime.now());
+    return _player.seek(posicao);
+  }
+
   void _verificarTravamento() {
     if (!mounted || _erroFinal != null || _aindaAssistindo) return;
     final agora = DateTime.now();
@@ -527,6 +539,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     }
 
     final url = _usandoAlternativa && _item.urlAlternativa != null ? _item.urlAlternativa! : _item.url;
+    final parado = _travamentos.valores(DateTime.now());
     ref.read(falhasProvider).registrar(
           item: _item,
           url: url,
@@ -534,6 +547,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           tentativas: _maxTentativas,
           textoPlayer: _ultimasMpv.join(' | '),
           travou: _travouNoBuffer,
+          travamentos: parado.vezes,
+          tempoParadoMs: parado.paradoMs,
           codecVideo: codec(_faixas.video.map((f) => f.codec)),
           codecAudio: codec(_faixas.audio.map((f) => f.codec)),
         );
@@ -687,7 +702,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   void _pular((String, Trecho) seg) {
     _interagiu();
     final alvo = Duration(milliseconds: (seg.$2.fim * 1000).round());
-    _player.seek(alvo);
+    _buscar(alvo);
     if (seg.$1 == 'Pular abertura') {
       _aberturaUsada = seg.$2;
       _aberturaUsadaEm = DateTime.now();
@@ -709,7 +724,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         s >= ab.inicio &&
         s < ab.fim - 2) {
       _puladaAuto = true;
-      _player.seek(Duration(milliseconds: (ab.fim * 1000).round()));
+      _buscar(Duration(milliseconds: (ab.fim * 1000).round()));
       setState(() => _aberturaPuladaAuto = ab);
       _timerPuloAuto?.cancel();
       _timerPuloAuto = Timer(const Duration(seconds: 5), () {
@@ -757,7 +772,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _interagiu();
     _timerDoInicio?.cancel();
     setState(() => _mostrarDoInicio = false);
-    _player.seek(Duration.zero);
+    _buscar(Duration.zero);
   }
 
   /// "Voltar" depois do pulo automático: desfaz e desliga o pulo só para esta série.
@@ -766,7 +781,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _interagiu();
     _timerPuloAuto?.cancel();
     setState(() => _aberturaPuladaAuto = null);
-    if (ab != null) _player.seek(Duration(milliseconds: (ab.inicio * 1000).round()));
+    if (ab != null) _buscar(Duration(milliseconds: (ab.inicio * 1000).round()));
     final sid = _item.extra['serieId']?.toString();
     if (sid != null) {
       ref.read(preferenciasVodProvider(widget.pedido.listaId).notifier).desligarPuloAutomatico(sid);
@@ -1106,7 +1121,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _registrarSalto(base, alvo);
     _alvoSeek = alvo;
     _alvoSeekEm = agora;
-    _player.seek(alvo);
+    _buscar(alvo);
     if (_rippleEsquerda != null) return;
     final sinal = segundos > 0 ? '+$segundos s' : '$segundos s';
     _mostrarAviso(balao ? '${formatarDuracao(alvo)}   ($sinal)' : sinal);
@@ -1278,6 +1293,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   void dispose() {
     _salvarProgresso();
     _presenca.parou();
+    ReproducaoAberta.fechou();
     for (final s in _subs) {
       s.cancel();
     }
@@ -1961,7 +1977,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                   : (v) {
                       final alvo = Duration(milliseconds: (v * total).round());
                       _registrarSalto(_posicao, alvo);
-                      _player.seek(alvo);
+                      _buscar(alvo);
                       _mostrarAviso(formatarDuracao(alvo));
                       _mostrarControles();
                     },

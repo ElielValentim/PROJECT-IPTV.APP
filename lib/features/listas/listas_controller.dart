@@ -10,12 +10,17 @@ import '../../core/aviso_global.dart';
 import '../../core/constants.dart';
 import '../../core/device/device_profile.dart';
 import '../../core/errors.dart';
+import '../../core/versao.dart';
 import '../../data/iptv/sincronizador.dart';
 import '../../data/local/catalogo_repository.dart';
 import '../../data/local/listas_store.dart';
 import '../../data/local/preferences.dart';
 import '../../data/supabase/acesso_controller.dart';
 import '../../data/supabase/auth_repository.dart';
+import '../../data/supabase/lista_conta_api.dart';
+import '../../data/supabase/modelos_acesso.dart';
+import '../conteudo/providers.dart';
+import 'prefs_da_lista.dart';
 
 /// User-agent usado nas requisições e no player.
 final userAgentProvider = Provider<String>((ref) {
@@ -39,10 +44,23 @@ final sincronizadorProvider = Provider<Sincronizador>((ref) {
 });
 
 class EstadoListas {
-  const EstadoListas({this.listas = const [], this.ativaId, this.carregado = false});
+  const EstadoListas({
+    this.listas = const [],
+    this.ativaId,
+    this.carregado = false,
+    this.contaLida = false,
+    this.erroConta,
+  });
   final List<ListaConfig> listas;
   final String? ativaId;
   final bool carregado;
+
+  /// O servidor já respondeu (ou falhou) sobre a lista da conta. Antes disso o
+  /// app não pede para cadastrar uma lista.
+  final bool contaLida;
+
+  /// Por que a última leitura da conta falhou (`null` = deu certo).
+  final String? erroConta;
 
   ListaConfig? get ativa {
     for (final l in listas) {
@@ -50,42 +68,138 @@ class EstadoListas {
     }
     return null;
   }
+
+  /// A lista guardada na conta (no máximo uma).
+  ListaConfig? get daConta => listas.where((l) => l.naConta).firstOrNull;
+
+  EstadoListas com({List<ListaConfig>? listas, String? ativaId, bool? contaLida}) => EstadoListas(
+    listas: listas ?? this.listas,
+    ativaId: ativaId ?? this.ativaId,
+    carregado: true,
+    contaLida: contaLida ?? this.contaLida,
+    erroConta: erroConta,
+  );
 }
 
-/// Listas do usuário + listas enviadas pelo administrador.
+/// Id do usuário da sessão atual (`null` sem login ou sem servidor).
+final uidContaProvider = Provider<String? Function()>(
+  (ref) => () => ref.read(supabaseProvider)?.auth.currentUser?.id,
+);
+
+final prefsDaListaProvider = Provider<PrefsDaLista>(
+  (ref) => PrefsDaLista(ref.watch(sharedPrefsProvider), ref.watch(catalogoRepositoryProvider)),
+);
+
+/// Lista da conta (do admin ou do cliente, igual em todos os aparelhos) + listas
+/// que existem só neste aparelho.
 class ListasController extends Notifier<EstadoListas> {
   static const _chaveAtiva = 'lista.ativa';
+
+  /// De qual usuário é a cópia local da lista da conta.
+  static const _chaveDono = 'lista.conta_dono';
+
+  /// Releitura quando o tempo real pode ter perdido o aviso.
+  static const _releitura = Duration(minutes: 10);
+
   StreamSubscription<String>? _sub;
+  Timer? _debounce;
+  Future<void>? _lendo;
+  bool _lerDeNovo = false;
+  DateTime? _ultimaLeitura;
+
+  /// Usuário para quem a última leitura deu certo.
+  String? _lidaPara;
+  late Future<void> _copiaLida;
 
   ListasStore get _store => ref.read(listasStoreProvider);
+  ListaContaApi get _api => ref.read(listaContaApiProvider);
+  CatalogoRepository get _repo => ref.read(catalogoRepositoryProvider);
+  PrefsDaLista get _prefsLista => ref.read(prefsDaListaProvider);
+  String? get _uid => ref.read(uidContaProvider)();
 
   @override
   EstadoListas build() {
-    _sub = ref.read(eventosTempoRealProvider).stream.listen((tabela) {
-      if (tabela == 'listas') recarregarAdmin();
-      if (tabela == eventoContaRemovida) limparDaConta();
+    _sub = ref.read(eventosTempoRealProvider).stream.listen((evento) {
+      if (evento == 'listas') {
+        // Só avisa que mudou: o conteúdo vem sempre pela rota do painel.
+        _debounce?.cancel();
+        _debounce = Timer(const Duration(milliseconds: 500), recarregarConta);
+      }
+      if (evento == eventoContaRemovida) limparDaConta();
+      if (evento == eventoAparelhoRemovido) _esquecerDaConta();
     });
-    ref.onDispose(() => _sub?.cancel());
-    // Quando o acesso for liberado (login), busca as listas do admin.
-    ref.listen(acessoProvider.select((a) => a.info?.usuario), (antes, depois) {
-      if (depois != null && antes != depois) recarregarAdmin();
+    ref.onDispose(() {
+      _sub?.cancel();
+      _debounce?.cancel();
     });
-    Future.microtask(_carregar);
+    ref.listen(acessoProvider, (antes, depois) {
+      final usuario = depois.info?.usuario;
+      if (usuario == null) return;
+      // Entrou na conta: a lista dela ainda não foi lida.
+      if (usuario != antes?.info?.usuario) {
+        final u = _ultimaLeitura;
+        final agoraMesmo = _lidaPara == _uid && u != null && DateTime.now().difference(u).inSeconds < 30;
+        if (!agoraMesmo) _lerDoZero();
+        return;
+      }
+      if (depois.decisao != DecisaoAcesso.liberado || depois.offline) return;
+      final u = _ultimaLeitura;
+      if (antes?.decisao != DecisaoAcesso.liberado && _lidaPara != _uid) {
+        _lerDoZero(); // aprovado, pagou ou ganhou vaga: antes o servidor negava
+      } else if (state.erroConta != null || u == null || DateTime.now().difference(u) > _releitura) {
+        recarregarConta();
+      }
+    });
+    _copiaLida = Future.microtask(_lerCopia);
+    _copiaLida.then((_) => recarregarConta());
     return const EstadoListas();
   }
 
-  Future<void> _carregar() async {
+  /// Listas guardadas no aparelho, para abrir sem esperar a rede.
+  Future<void> _lerCopia() async {
     final proprias = await _store.listasDoUsuario();
-    final admin = await _store.listasDoAdminEmCache();
-    _publicar([...admin, ...proprias]);
-    await recarregarAdmin();
+    final daConta = await _store.listasDaConta();
+    if (_ehDeOutraConta) {
+      // A cópia é de outra conta: nunca aparece para quem entrou agora.
+      _publicar(proprias);
+      await _descartarCopia(daConta);
+      return;
+    }
+    _publicar([...daConta, ...proprias]);
   }
 
-  void _publicar(List<ListaConfig> listas) {
+  bool get _ehDeOutraConta {
+    final uid = _uid;
+    final dono = ref.read(sharedPrefsProvider).getString(_chaveDono);
+    return uid != null && dono != null && uid != dono;
+  }
+
+  Future<void> _descartarCopia(List<ListaConfig> daConta) async {
+    await _store.salvarListasDaConta(const []);
+    await ref.read(sharedPrefsProvider).remove(_chaveDono);
+    for (final l in daConta) {
+      await _guardarPessoaisDe(l.id);
+    }
+  }
+
+  /// Lê a conta fazendo a abertura esperar, em vez de pedir uma lista antes.
+  void _lerDoZero() {
+    if (!state.carregado) return; // a carga inicial já vai ler
+    if (_ehDeOutraConta) {
+      final antigas = state.listas.where((l) => l.naConta).toList();
+      _publicar(_doAparelho, contaLida: false);
+      _copiaLida = _descartarCopia(antigas);
+    } else {
+      state = state.com(contaLida: false);
+    }
+    recarregarConta();
+  }
+
+  void _publicar(List<ListaConfig> listas, {bool? contaLida, String? erroConta}) {
     final prefs = ref.read(sharedPrefsProvider);
     var ativa = prefs.getString(_chaveAtiva);
     if (ativa == null || !listas.any((l) => l.id == ativa)) {
-      // Prioridade: lista do admin; senão a primeira própria.
+      // Prioridade: lista da conta; senão a primeira do aparelho.
       ativa = listas.isEmpty ? null : listas.first.id;
       if (ativa == null) {
         prefs.remove(_chaveAtiva);
@@ -93,58 +207,103 @@ class ListasController extends Notifier<EstadoListas> {
         prefs.setString(_chaveAtiva, ativa);
       }
     }
-    state = EstadoListas(listas: listas, ativaId: ativa, carregado: true);
+    state = EstadoListas(
+      listas: listas,
+      ativaId: ativa,
+      carregado: true,
+      contaLida: contaLida ?? state.contaLida,
+      erroConta: erroConta,
+    );
   }
 
-  /// Busca as listas que o administrador vinculou ao usuário.
-  Future<void> recarregarAdmin() async {
-    final sb = ref.read(supabaseProvider);
-    final uid = sb?.auth.currentUser?.id;
-    if (sb == null || uid == null) return;
-    try {
-      final linhas = await sb
-          .from('listas')
-          .select()
-          .eq('usuario_id', uid)
-          .eq('ativo', true)
-          .order('atualizado_em')
-          .timeout(const Duration(seconds: 15));
-      final antigas = {for (final l in state.listas.where((l) => l.doAdmin)) l.id: l};
-      final admin = linhas
-          .map((m) => ListaConfig.doSupabase(Map<String, dynamic>.from(m)))
-          .whereType<ListaConfig>()
-          .map((l) {
-            // Mantém o que a conexão já descobriu (UA e endereço final).
-            final a = antigas[l.id];
-            return a != null && a.mesmaFonte(l)
-                ? l.comConexao(ua: a.uaDetectado, base: a.baseDetectada).comUserAgentManual(a.userAgentManual)
-                : l;
-          })
-          .toList();
-      await _store.salvarListasDoAdmin(admin);
-      final proprias = state.listas.where((l) => !l.doAdmin).toList();
-      // Remove o catálogo das listas do admin que sumiram.
-      for (final id in antigas.keys) {
-        if (!admin.any((a) => a.id == id)) {
-          await ref.read(catalogoRepositoryProvider).apagarLista(id);
-        }
-      }
-      _publicar([...admin, ...proprias]);
-      // Lista do admin alterada (servidor/usuário/senha): baixa de novo.
-      final ativa = state.ativa;
-      if (ativa != null && ativa.doAdmin) {
-        final antes = antigas[ativa.id];
-        if (antes != null && !antes.mesmaFonte(ativa)) {
-          ref.read(syncProvider.notifier).sincronizar(ativa, forcar: true);
-        } else if (antes != null && listaAtualizadaPeloPainel(antes, ativa)) {
-          // "Atualizar" no painel (`listas.atualizado_em`): baixa de novo em
-          // segundo plano, sem tirar a pessoa da tela nem parar o player.
-          unawaited(_atualizarEmSegundoPlano(ativa));
-        }
-      }
-    } catch (_) {
-      // Sem internet: segue com a cópia local.
+  /// Lê a lista da conta no servidor. Chamadas ao mesmo tempo viram uma só, e
+  /// um aviso que chega no meio provoca mais uma leitura no fim.
+  Future<void> recarregarConta() {
+    if (_lendo != null) {
+      _lerDeNovo = true;
+      return _lendo!;
     }
+    return _lendo = () async {
+      try {
+        do {
+          _lerDeNovo = false;
+          await _lerConta();
+        } while (_lerDeNovo);
+      } finally {
+        _lendo = null;
+      }
+    }();
+  }
+
+  Future<void> _lerConta() async {
+    await _copiaLida;
+    final uid = _uid;
+    if (uid == null) {
+      // Sem servidor configurado (modo de desenvolvimento) não há o que esperar.
+      if (ref.read(supabaseProvider) == null && state.carregado) state = state.com(contaLida: true);
+      return;
+    }
+    final prefs = ref.read(sharedPrefsProvider);
+    _ultimaLeitura = DateTime.now();
+    try {
+      final nova = await _api.ler();
+      if (_uid != uid) return; // saiu ou trocou de conta no meio
+      _lidaPara = uid;
+      await prefs.setString(_chaveDono, uid);
+      await _aplicarDaConta(nova);
+    } catch (e) {
+      // Sem internet, servidor fora ou acesso negado: a cópia local continua.
+      // Quem bloqueia o uso é a verificação de acesso.
+      if (_uid != uid) return;
+      _lidaPara = null;
+      _publicar(state.listas, contaLida: true, erroConta: mensagemAmigavel(e));
+    }
+  }
+
+  List<ListaConfig> get _doAparelho => state.listas.where((l) => !l.naConta).toList();
+
+  /// Põe [nova] como a lista da conta neste aparelho (`null` = a conta ficou sem
+  /// lista) e baixa o catálogo quando o conteúdo mudou.
+  Future<void> _aplicarDaConta(ListaConfig? nova) async {
+    final antigas = state.listas.where((l) => l.naConta).toList();
+    final idNovo = nova?.id;
+    final antiga = antigas.where((l) => l.id == idNovo).firstOrNull;
+    if (nova != null && antiga != null && antiga.mesmaFonte(nova)) {
+      // Mantém o que a conexão já descobriu (UA e endereço final).
+      nova = nova.comConexao(ua: antiga.uaDetectado, base: antiga.baseDetectada).comUserAgentManual(antiga.userAgentManual);
+    }
+    if (antiga != null && nova != null && antiga.outroConteudo(nova)) await _prefsLista.marcarFonteMudou(nova.id);
+    await _store.salvarListasDaConta([?nova]);
+    for (final l in antigas) {
+      if (l.id != idNovo) await _guardarPessoaisDe(l.id);
+    }
+    _publicar([?nova, ..._doAparelho], contaLida: true);
+
+    if (nova == null || antiga == null || state.ativaId != nova.id) return;
+    if (!antiga.mesmaFonte(nova)) {
+      unawaited(ref.read(syncProvider.notifier).sincronizar(nova, forcar: true));
+    } else if (listaAtualizadaPeloPainel(antiga, nova)) {
+      // "Atualizar" no painel (`atualizado_em`): baixa de novo em segundo
+      // plano, sem tirar a pessoa da tela nem parar o player.
+      unawaited(_atualizarEmSegundoPlano(nova));
+    }
+  }
+
+  /// A lista saiu da conta: o catálogo é apagado, mas favoritos, "Continuar
+  /// assistindo" e bloqueios esperam, pelo nome, a próxima lista.
+  Future<void> _guardarPessoaisDe(String id) async {
+    await _prefsLista.guardarAntesDaTroca(id, saiu: true);
+    await _repo.arquivarPessoais(id);
+    await _repo.apagarCatalogo(id);
+  }
+
+  /// Este aparelho foi desconectado da conta: a cópia da lista dela sai daqui.
+  /// Volta sozinha quando a pessoa entrar de novo.
+  Future<void> _esquecerDaConta() async {
+    final daConta = state.listas.where((l) => l.naConta).toList();
+    _lidaPara = null;
+    _publicar(_doAparelho, contaLida: false);
+    await _descartarCopia(daConta);
   }
 
   Future<void> _atualizarEmSegundoPlano(ListaConfig lista) async {
@@ -168,37 +327,100 @@ class ListasController extends Notifier<EstadoListas> {
         } catch (_) {}
       }
     }
-    await _store.salvarListasDoAdmin(const []);
+    await _store.salvarListasDaConta(const []);
     await _store.salvarListasDoUsuario(const []);
     await ref.read(sharedPrefsProvider).remove(_chaveAtiva);
+    await ref.read(sharedPrefsProvider).remove(_chaveDono);
     state = const EstadoListas(carregado: true);
   }
 
   Future<void> definirAtiva(String id) async {
     await ref.read(sharedPrefsProvider).setString(_chaveAtiva, id);
-    state = EstadoListas(listas: state.listas, ativaId: id, carregado: true);
+    state = state.com(ativaId: id);
   }
 
+  /// Cadastra uma lista. Com login, Xtream e M3U vão para a conta (aparecem em
+  /// todos os aparelhos); arquivo fica só neste aparelho.
   Future<ListaConfig> adicionar(ListaConfig nova, {bool ativar = true}) async {
-    final proprias = state.listas.where((l) => !l.doAdmin).toList()..add(nova);
+    if (_uid != null) {
+      _exigirSemListaNaConta();
+      if (nova.tipo != TipoLista.arquivo) {
+        final gravada = await _gravarNova(nova);
+        await _aplicarDaConta(gravada);
+        if (ativar || state.ativaId == null) await definirAtiva(gravada.id);
+        return gravada;
+      }
+    }
+    final proprias = [..._doAparelho, nova];
     await _store.salvarListasDoUsuario(proprias);
-    final todas = [...state.listas.where((l) => l.doAdmin), ...proprias];
-    state = EstadoListas(listas: todas, ativaId: state.ativaId, carregado: true);
+    state = state.com(listas: [...state.listas.where((l) => l.naConta), ...proprias]);
     if (ativar || state.ativaId == null) await definirAtiva(nova.id);
     return nova;
   }
 
+  void _exigirSemListaNaConta() {
+    final l = state.daConta;
+    if (l == null) return;
+    throw AppException(
+      l.doAdmin
+          ? 'Sua conta já tem uma lista enviada pelo administrador. Para usar outra, peça a remoção dela em Minhas listas.'
+          : 'Sua conta já tem uma lista. Para usar outra, edite ou remova a atual em Minhas listas.',
+    );
+  }
+
+  /// Confere no servidor que a conta continua sem lista antes de gravar: sem
+  /// isso, a lista cadastrada agora há pouco em outro aparelho seria trocada.
+  Future<ListaConfig> _gravarNova(ListaConfig nova) async {
+    final atual = await _api.ler();
+    if (atual != null) {
+      await _aplicarDaConta(atual);
+      _exigirSemListaNaConta();
+    }
+    return _gravar(nova);
+  }
+
+  Future<ListaConfig> _gravar(ListaConfig l, {String? versao}) async {
+    try {
+      return await _api.gravar(l, versao: versao);
+    } on ErroPainel catch (e) {
+      // Outro aparelho ou o admin mudou a lista: mostra a que está valendo.
+      if (e.codigo == 'conflito' || e.codigo == 'lista_do_admin') await recarregarConta();
+      rethrow;
+    }
+  }
+
+  /// "Guardar na minha conta": sobe uma lista que só existe neste aparelho, com
+  /// a confirmação já dada na tela. Favoritos e histórico vão junto.
+  Future<void> guardarNaConta(String id) async {
+    final l = _doAparelho.where((l) => l.id == id).firstOrNull;
+    if (l == null) return;
+    _exigirSemListaNaConta();
+    final gravada = await _gravarNova(l);
+    await _repo.moverLista(l.id, gravada.id);
+    await _prefsLista.mover(l.id, gravada.id);
+    final proprias = _doAparelho.where((x) => x.id != id).toList();
+    await _store.salvarListasDaConta([gravada]);
+    await _store.salvarListasDoUsuario(proprias);
+    if (state.ativaId == id) await ref.read(sharedPrefsProvider).setString(_chaveAtiva, gravada.id);
+    _publicar([gravada, ...proprias], contaLida: true);
+  }
+
   Future<void> editar(ListaConfig editada) async {
     if (editada.doAdmin) throw const AppException('A lista enviada pelo administrador não pode ser editada.');
-    final proprias = [
-      for (final l in state.listas.where((l) => !l.doAdmin)) l.id == editada.id ? editada : l,
-    ];
+    final antes = state.listas.where((l) => l.id == editada.id).firstOrNull;
+    if (antes != null && antes.naConta) {
+      if (antes.doAdmin) throw const AppException('A lista enviada pelo administrador não pode ser editada.');
+      // `_aplicarDaConta` baixa o catálogo de novo se o conteúdo mudou.
+      await _aplicarDaConta(await _gravar(editada, versao: antes.versaoConta));
+      return;
+    }
+    if (antes != null && antes.outroConteudo(editada)) await _prefsLista.marcarFonteMudou(editada.id);
+    final proprias = [for (final l in _doAparelho) l.id == editada.id ? editada : l];
     await _store.salvarListasDoUsuario(proprias);
-    state = EstadoListas(
-      listas: [...state.listas.where((l) => l.doAdmin), ...proprias],
-      ativaId: state.ativaId,
-      carregado: true,
-    );
+    state = state.com(listas: [...state.listas.where((l) => l.naConta), ...proprias]);
+    if (antes != null && !antes.mesmaFonte(editada)) {
+      unawaited(ref.read(syncProvider.notifier).sincronizar(editada, forcar: true));
+    }
   }
 
   /// Guarda o User-Agent e o endereço que funcionaram (sem republicar a tela
@@ -208,12 +430,12 @@ class ListasController extends Notifier<EstadoListas> {
     if (alvo == null || (alvo.uaDetectado == ua && alvo.baseDetectada == base)) return;
     final nova = alvo.comConexao(ua: ua, base: base);
     final todas = [for (final l in state.listas) l.id == id ? nova : l];
-    if (nova.doAdmin) {
-      await _store.salvarListasDoAdmin(todas.where((l) => l.doAdmin).toList());
+    if (nova.naConta) {
+      await _store.salvarListasDaConta(todas.where((l) => l.naConta).toList());
     } else {
-      await _store.salvarListasDoUsuario(todas.where((l) => !l.doAdmin).toList());
+      await _store.salvarListasDoUsuario(todas.where((l) => !l.naConta).toList());
     }
-    state = EstadoListas(listas: todas, ativaId: state.ativaId, carregado: true);
+    state = state.com(listas: todas);
   }
 
   /// Escolhe o User-Agent da lista à mão (`null` = automático). Vale também
@@ -223,27 +445,50 @@ class ListasController extends Notifier<EstadoListas> {
     if (alvo == null) return;
     final nova = alvo.comUserAgentManual(ua);
     final todas = [for (final l in state.listas) l.id == id ? nova : l];
-    if (nova.doAdmin) {
-      await _store.salvarListasDoAdmin(todas.where((l) => l.doAdmin).toList());
+    if (nova.naConta) {
+      await _store.salvarListasDaConta(todas.where((l) => l.naConta).toList());
     } else {
-      await _store.salvarListasDoUsuario(todas.where((l) => !l.doAdmin).toList());
+      await _store.salvarListasDoUsuario(todas.where((l) => !l.naConta).toList());
     }
-    state = EstadoListas(listas: todas, ativaId: state.ativaId, carregado: true);
+    state = state.com(listas: todas);
   }
 
   Future<void> remover(String id) async {
     final alvo = state.listas.where((l) => l.id == id).firstOrNull;
     if (alvo == null) return;
     if (alvo.doAdmin) throw const AppException('A lista enviada pelo administrador não pode ser removida.');
-    final proprias = state.listas.where((l) => !l.doAdmin && l.id != id).toList();
+    if (alvo.naConta) {
+      try {
+        await _api.remover();
+      } on ErroPainel catch (e) {
+        if (e.codigo == 'lista_do_admin') await recarregarConta();
+        rethrow;
+      }
+      await _aplicarDaConta(null);
+      return;
+    }
+    final proprias = _doAparelho.where((l) => l.id != id).toList();
     await _store.salvarListasDoUsuario(proprias);
-    await ref.read(catalogoRepositoryProvider).apagarLista(id);
+    await _repo.apagarLista(id);
     if (alvo.caminhoArquivo != null) {
       try {
         await File(alvo.caminhoArquivo!).delete();
       } catch (_) {}
     }
-    _publicar([...state.listas.where((l) => l.doAdmin), ...proprias]);
+    _publicar([...state.listas.where((l) => l.naConta), ...proprias]);
+  }
+
+  /// Pede ao admin para remover a lista que ele enviou. `true` = pedido novo.
+  Future<bool> pedirRemocao() async {
+    try {
+      return await _api.pedirRemocao(
+        plataforma: ref.read(deviceProfileProvider).plataforma,
+        versaoApp: AppVersao.versao,
+      );
+    } on ErroPainel catch (e) {
+      if (e.codigo == 'sem_lista' || e.codigo == 'nao_e_do_admin') await recarregarConta();
+      rethrow;
+    }
   }
 
   /// Guarda uma cópia local de um arquivo ou texto M3U.
@@ -329,12 +574,27 @@ class SyncController extends Notifier<EstadoSync> {
 
   /// Sincroniza se necessário (mais de 24 h ou nunca) ou se [forcar].
   final _emAndamento = <String>{};
+  final _baixando = <String, ListaConfig>{};
+  final _depois = <String, ListaConfig>{};
 
   Future<void> sincronizar(ListaConfig lista, {bool forcar = false}) async {
-    if (!_emAndamento.add(lista.id)) return; // já está atualizando esta lista
+    if (!_emAndamento.add(lista.id)) {
+      // Já está baixando esta lista. Se o conteúdo mudou no meio, baixa de novo
+      // no fim: o que está vindo é da lista antiga.
+      if (forcar && !(_baixando[lista.id]?.mesmaFonte(lista) ?? true)) _depois[lista.id] = lista;
+      return;
+    }
     try {
-      await _sincronizar(lista, forcar: forcar);
+      ListaConfig? atual = lista;
+      var forcarAtual = forcar;
+      while (atual != null) {
+        _baixando[atual.id] = atual;
+        await _sincronizar(atual, forcar: forcarAtual);
+        atual = _depois.remove(lista.id);
+        forcarAtual = true;
+      }
     } finally {
+      _baixando.remove(lista.id);
       _emAndamento.remove(lista.id);
     }
   }
@@ -345,7 +605,9 @@ class SyncController extends Notifier<EstadoSync> {
     final ultima = info?.ultimaAtualizacao;
     final vencida = ultima == null ||
         DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(ultima)) > _validade;
-    if (!forcar && !vencida) {
+    final prefsLista = ref.read(prefsDaListaProvider);
+    final marca = prefsLista.fonteMudou(lista.id);
+    if (!forcar && !vencida && marca == null) {
       // Catálogo em dia; o guia vence antes (12 h).
       final epg = info?.ultimoEpg;
       if (epg == null ||
@@ -356,9 +618,12 @@ class SyncController extends Notifier<EstadoSync> {
     }
     state = EstadoSync(listaId: lista.id, rodando: true, versao: state.versao);
     try {
-      await for (final pg in ref.read(sincronizadorProvider).sincronizar(lista)) {
+      if (marca != null) await prefsLista.guardarAntesDaTroca(lista.id);
+      await for (final pg in ref.read(sincronizadorProvider).sincronizar(lista, fonteMudou: marca != null)) {
         state = state.copyWith(progresso: pg);
         if (pg.etapa == EtapaSync.guia) {
+          await prefsLista.limparFonteMudou(lista.id, marca);
+          if (await prefsLista.religarBloqueadas(lista.id, trocou: marca != null)) ref.invalidate(parentalProvider);
           // O catálogo já foi gravado: as telas podem recarregar.
           state = state.copyWith(versao: state.versao + 1);
         }

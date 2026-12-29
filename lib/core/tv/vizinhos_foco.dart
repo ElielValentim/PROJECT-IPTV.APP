@@ -24,6 +24,22 @@ class VizinhosFoco extends StatefulWidget {
   /// Liga os vizinhos. Padrão: só no Windows.
   final bool? ativo;
 
+  /// Diálogo com campo(s) e dois botões (`Cancelar` à esquerda, o principal à
+  /// direita): do último campo, ↓ leva ao principal (APP-04).
+  static const dialogo = <String, Map<TraversalDirection, String?>>{
+    'campo': {TraversalDirection.down: 'principal'},
+    'cancelar': {
+      TraversalDirection.up: 'campo',
+      TraversalDirection.right: 'principal',
+      TraversalDirection.left: null,
+    },
+    'principal': {
+      TraversalDirection.up: 'campo',
+      TraversalDirection.left: 'cancelar',
+      TraversalDirection.right: null,
+    },
+  };
+
   static bool get noWindows => !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 
   /// Marca [child] com [id] (só tem efeito dentro de um [VizinhosFoco] ligado).

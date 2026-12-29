@@ -167,6 +167,10 @@ class _AoVivoScreenState extends ConsumerState<AoVivoScreen> {
   String? _ultimoCanalId;
   bool _posicionado = false;
 
+  /// Canal em que a lista foi posicionada ao abrir. Não acompanha o foco: se
+  /// acompanhasse, a lista seria recriada e o canal focado perderia o foco.
+  int _ancora = 0;
+
   @override
   void initState() {
     super.initState();
@@ -242,7 +246,10 @@ class _AoVivoScreenState extends ConsumerState<AoVivoScreen> {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
           ref.read(ultimoCanalProvider.notifier).state = i;
-          setState(() => _focado = dados.canais[i]);
+          setState(() {
+            _focado = dados.canais[i];
+            _ancora = i;
+          });
         });
       }
     }
@@ -255,9 +262,10 @@ class _AoVivoScreenState extends ConsumerState<AoVivoScreen> {
       nomeLista: lista?.nome,
       focado: _focado,
       ultimoIndice: ref.read(ultimoCanalProvider),
+      ancora: _ancora,
       onCategoria: _selecionarCategoria,
       onGuia: () => context.go(Rotas.guia),
-      onBuscar: () => context.go(EscopoBusca.canais.rota),
+      onBuscar: () => abrirBuscaDaAba(context, EscopoBusca.canais, tv: tv),
       onPerfil: () => context.go(Rotas.config),
       onCanal: (c) => abrirCanal(context, ref, c, fila: dados?.canais),
       onFavoritar: _favoritar,
@@ -291,6 +299,7 @@ class AoVivoView extends StatelessWidget {
     this.nomeLista,
     this.focado,
     this.ultimoIndice = 0,
+    this.ancora = 0,
     this.agoraRef,
     this.onCategoria,
     this.onGuia,
@@ -309,6 +318,9 @@ class AoVivoView extends StatelessWidget {
   final String? nomeLista;
   final CanalRow? focado;
   final int ultimoIndice;
+
+  /// Muda só quando a lista deve ser reposicionada (último canal assistido).
+  final int ancora;
   final DateTime? agoraRef;
   final ValueChanged<String>? onCategoria;
   final VoidCallback? onGuia;
@@ -344,7 +356,7 @@ class AoVivoView extends StatelessWidget {
         focado?.extId ?? (tv || ultimo > 0 ? d.canais[ultimo].extId : null);
     return FocusTraversalGroup(
       child: _RolagemInicial(
-        key: ValueKey('canais-$categoria-${ultimo > 0 ? 'u' : ''}'),
+        key: ValueKey('canais-$categoria-$ancora'),
         // Já abre rolado até o último canal assistido.
         deslocamento: (ultimo * 70.0 - 140).clamp(0, double.infinity),
         builder: (controller) => ListView.builder(
@@ -372,6 +384,8 @@ class AoVivoView extends StatelessWidget {
                 onTap: () => onCanal?.call(c),
                 onLongPress: () => onFavoritar?.call(c),
                 onFocado: () => onFocar?.call(i, c),
+                // Windows: o foco liga a prévia; no clique ela tocaria atrás da tela cheia.
+                focoNoClique: false,
               ),
             );
           },
@@ -425,6 +439,7 @@ class AoVivoView extends StatelessWidget {
         VnHeader(
           titulo: 'TV ao vivo',
           tv: true,
+          onBuscar: onBuscar,
           extraTv: nomeLista == null
               ? null
               : Container(
@@ -751,6 +766,23 @@ class _PreviaState extends ConsumerState<_Previa> {
     if (old.canal.extId != widget.canal.extId) _agendar();
   }
 
+  /// Busca aberta por cima da aba (APP-18): a prévia para e volta com ela.
+  bool _naFrente = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final f = ModalRoute.of(context)?.isCurrent ?? true;
+    if (f == _naFrente) return;
+    _naFrente = f;
+    if (f) {
+      _agendar();
+    } else {
+      _atraso?.cancel();
+      _player?.stop();
+    }
+  }
+
   void _agendar() {
     _atraso?.cancel();
     final c = widget.canal;
@@ -791,7 +823,7 @@ class _PreviaState extends ConsumerState<_Previa> {
     final bloqueadas = await ref.read(
       categoriasOcultasProvider(TipoConteudo.aoVivo).future,
     );
-    if (!mounted || bloqueadas.contains(c.categoriaId)) return;
+    if (!mounted || !_naFrente || bloqueadas.contains(c.categoriaId)) return;
     final f = fabricaAtual(ref);
     if (f == null) return;
     final ItemReproducao item = f.canal(c);

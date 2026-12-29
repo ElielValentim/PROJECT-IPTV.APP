@@ -152,7 +152,11 @@ Future<void> continuarProgresso(BuildContext context, WidgetRef ref, ProgressoRo
     }
   } catch (_) {}
   eps = [...eps]..sort((a, b) => a.temporada != b.temporada ? a.temporada - b.temporada : a.numero - b.numero);
-  final i = eps.indexWhere((e) => e.id == id);
+  await repo.religarEpisodios(lista.id, serieId, eps);
+  final pendente = id.startsWith('~');
+  final i = eps.indexWhere(
+    (e) => pendente ? '${e.temporada}' == '${extra['temporada']}' && '${e.numero}' == '${extra['numero']}' : e.id == id,
+  );
   if (!context.mounted) return;
   if (i < 0) {
     await context.push('${Rotas.serie}/${Uri.encodeComponent(serieId)}');

@@ -7,6 +7,7 @@ import '../../data/local/preferences.dart';
 import '../../data/supabase/acesso_controller.dart';
 import '../../data/supabase/auth_repository.dart';
 import '../../data/supabase/modelos_acesso.dart';
+import '../../data/supabase/regras_acesso.dart';
 
 class Aviso {
   const Aviso({required this.id, required this.titulo, required this.mensagem, required this.urgente});
@@ -74,13 +75,16 @@ final avisosProvider = NotifierProvider<AvisosController, List<Aviso>>(AvisosCon
 
 /// Aviso mostrado na faixa do Início (`.notice` do protótipo).
 class AvisoInicio {
-  const AvisoInicio({required this.id, required this.titulo, required this.texto, this.renovar = false});
+  const AvisoInicio({required this.id, required this.titulo, required this.texto, this.renovar = false, this.rotuloAcao});
   final String id;
   final String titulo;
   final String texto;
 
   /// Mostra "Renovar" (abre o WhatsApp do suporte).
   final bool renovar;
+
+  /// Texto do botão (padrão: "Renovar").
+  final String? rotuloAcao;
 }
 
 /// Avisos que o usuário fechou nesta sessão.
@@ -96,7 +100,16 @@ final avisoInicioProvider = Provider<AvisoInicio?>((ref) {
     final d = acesso.diasParaVencer;
     final v = acesso.info?.vencimento;
     final data = v == null ? '' : ' (${v.day.toString().padLeft(2, '0')}/${v.month.toString().padLeft(2, '0')})';
-    if (acesso.emTolerancia) {
+    if (acesso.info?.testeAte != null) {
+      final n = d ?? 0;
+      lista.add(AvisoInicio(
+        id: 'vencimento',
+        titulo: n <= 0 ? 'Seu teste grátis termina hoje' : 'Seu teste grátis termina em $n dia${n == 1 ? '' : 's'}',
+        texto: '(${RegrasAcesso.dataHoraBr(acesso.info!.testeAte!)}). Assine com o suporte para não perder o acesso.',
+        renovar: true,
+        rotuloAcao: 'Assinar',
+      ));
+    } else if (acesso.emTolerancia) {
       lista.add(const AvisoInicio(
         id: 'vencimento',
         titulo: 'Sua mensalidade venceu.',

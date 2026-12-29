@@ -23,7 +23,12 @@ Future<bool> abrirWhatsapp(String numero, {String? mensagem}) async {
 /// "Renovar": abre o WhatsApp do suporte (na TV, mostra o número).
 Future<void> abrirWhatsappSuporte(BuildContext context, WidgetRef ref) async {
   final numero = ref.read(whatsappSuporteProvider);
-  final ok = !ref.read(isTvProvider) && await abrirWhatsapp(numero, mensagem: 'Olá! Quero renovar minha mensalidade do VNEXUS TV.');
+  final teste = ref.read(acessoProvider).info?.testeAte != null;
+  final ok = !ref.read(isTvProvider) &&
+      await abrirWhatsapp(
+        numero,
+        mensagem: teste ? 'Olá! Estou no teste grátis do VNEXUS TV e quero assinar.' : 'Olá! Quero renovar minha mensalidade do VNEXUS TV.',
+      );
   if (!ok && context.mounted) {
     VnToast.mostrar(context, 'Fale com o suporte no WhatsApp: ${formatarWhatsapp(numero)}');
   }

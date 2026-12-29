@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../theme/vn_tokens.dart';
 import '../widgets/vn/vn_base.dart';
+import 'entrada_windows.dart';
 import 'tv_keys.dart';
 
 /// Item focável usado em todo o app: funciona com toque (celular) e com
@@ -54,6 +55,25 @@ class _FocusCardState extends State<FocusCard> {
   bool _focado = false;
   bool _pressionando = false;
   bool _longoDisparado = false;
+  FocusNode? _proprio;
+  bool _clicou = false;
+
+  /// Só o Windows precisa do nó (para focar no clique).
+  FocusNode? get _no => widget.focusNode ?? (entradaWindows ? _proprio ??= FocusNode() : null);
+
+  @override
+  void dispose() {
+    _proprio?.dispose();
+    super.dispose();
+  }
+
+  void _clique() {
+    if (entradaWindows) {
+      _clicou = !_focado; // focar pelo mouse não rola a tela
+      _no?.requestFocus();
+    }
+    widget.onTap!();
+  }
 
   KeyEventResult _tratarTecla(FocusNode node, KeyEvent e) {
     final extra = widget.onKey?.call(e);
@@ -88,10 +108,12 @@ class _FocusCardState extends State<FocusCard> {
   }
 
   void _mudouFoco(bool focado) {
+    final clicou = _clicou;
+    _clicou = false;
     setState(() => _focado = focado);
     widget.onFocusChange?.call(focado);
     if (focado) {
-      if (FocusManager.instance.highlightMode == FocusHighlightMode.traditional) {
+      if (!clicou && FocusManager.instance.highlightMode == FocusHighlightMode.traditional) {
         Scrollable.ensureVisible(context, alignment: widget.alinhamentoRolagem, duration: VnAnim.foco, curve: VnAnim.curvaFoco);
       }
     } else {
@@ -106,13 +128,15 @@ class _FocusCardState extends State<FocusCard> {
     final tv = VnModo.ehTv(context);
     final anel = _focado && FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
     return Focus(
-      focusNode: widget.focusNode,
+      focusNode: _no,
       autofocus: widget.autofocus,
       onFocusChange: _mudouFoco,
       onKeyEvent: _tratarTecla,
-      child: GestureDetector(
+      child: SobreMouse(
+        ativo: widget.onTap != null,
+        construtor: (_, sobre) => GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
+        onTap: widget.onTap == null ? null : _clique,
         onLongPress: widget.onLongPress,
         // Foco do protótipo: anel + brilho, 0,18 s ease (sem escala, salvo pedido explícito).
         child: AnimatedScale(
@@ -120,8 +144,8 @@ class _FocusCardState extends State<FocusCard> {
           duration: VnAnim.foco,
           curve: VnAnim.curvaFoco,
           child: VnAnelFoco(
-            ativo: anel && widget.mostrarBorda,
-            tv: tv,
+            ativo: (anel || sobre) && widget.mostrarBorda,
+            tv: tv && (anel || !sobre),
             raio: widget.raio,
             child: AnimatedContainer(
               duration: VnAnim.foco,
@@ -143,6 +167,7 @@ class _FocusCardState extends State<FocusCard> {
             ),
           ),
         ),
+      ),
       ),
     );
   }

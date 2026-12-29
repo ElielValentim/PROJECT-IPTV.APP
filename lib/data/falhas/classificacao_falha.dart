@@ -121,3 +121,15 @@ ClassificacaoFalha classificarFalha(SinaisFalha s) {
   }
   return const ClassificacaoFalha(CategoriaFalha.indeterminado, 'desconhecido');
 }
+
+/// `causa_provavel` do contrato §9.2 (APP-16): um indício para o suporte, nunca
+/// uma certeza. Na dúvida, `nao_identificada`.
+String causaProvavel(ClassificacaoFalha c) => switch (c.categoria) {
+  CategoriaFalha.internet => 'conexao',
+  CategoriaFalha.servidor => switch (c.codigo) {
+    'http_401' || 'http_403' || 'limite_conexoes' => 'conta_ou_acesso',
+    _ => 'lista_ou_servidor',
+  },
+  // O arquivo chega e o aparelho não toca (formato), ou não há prova.
+  CategoriaFalha.app || CategoriaFalha.indeterminado => 'nao_identificada',
+};

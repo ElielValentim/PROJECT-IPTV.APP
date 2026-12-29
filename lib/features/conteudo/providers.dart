@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/tv/tv_text_field.dart';
+import '../../core/tv/vizinhos_foco.dart';
 import '../../data/iptv/modelos.dart';
 import '../../data/local/armazenamento_seguro.dart';
 import '../../data/local/catalogo_repository.dart';
@@ -145,14 +146,14 @@ Future<bool> pedirPin(BuildContext context, WidgetRef ref, {String titulo = 'Con
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setState) => AlertDialog(
+      builder: (ctx, setState) => VizinhosFoco(vizinhos: VizinhosFoco.dialogo, child: AlertDialog(
         title: Text(titulo),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             const Text('Digite o PIN de 4 dígitos do controle parental.'),
             const SizedBox(height: 16),
-            TvTextField(
+            VizinhosFoco.marca('campo', TvTextField(
               controller: ctrl,
               rotulo: 'PIN',
               senha: true,
@@ -168,12 +169,12 @@ Future<bool> pedirPin(BuildContext context, WidgetRef ref, {String titulo = 'Con
                   setState(() => erro = 'PIN incorreto.');
                 }
               },
-            ),
+            )),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-          FilledButton(
+          VizinhosFoco.marca('cancelar', TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar'))),
+          VizinhosFoco.marca('principal', FilledButton(
             onPressed: () async {
               if (await ref.read(parentalProvider.notifier).conferirPin(ctrl.text)) {
                 if (ctx.mounted) Navigator.pop(ctx, true);
@@ -182,9 +183,9 @@ Future<bool> pedirPin(BuildContext context, WidgetRef ref, {String titulo = 'Con
               }
             },
             child: const Text('Desbloquear'),
-          ),
+          )),
         ],
-      ),
+      )),
     ),
   );
   ctrl.dispose();
@@ -214,7 +215,7 @@ Future<bool> mostrarCriarPin(BuildContext context, WidgetRef ref) async {
         }
 
         final fmt = [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(4)];
-        return AlertDialog(
+        return VizinhosFoco(vizinhos: VizinhosFoco.dialogo, child: AlertDialog(
           title: const Text('Criar PIN do controle parental'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -222,15 +223,15 @@ Future<bool> mostrarCriarPin(BuildContext context, WidgetRef ref) async {
               TvTextField(controller: a, rotulo: 'Novo PIN (4 dígitos)', senha: true, autofocus: true,
                   teclado: TextInputType.number, formatadores: fmt),
               const SizedBox(height: 12),
-              TvTextField(controller: b, rotulo: 'Confirme o PIN', senha: true, teclado: TextInputType.number,
-                  formatadores: fmt, acao: TextInputAction.done, erro: erro, onSubmitted: (_) => salvar()),
+              VizinhosFoco.marca('campo', TvTextField(controller: b, rotulo: 'Confirme o PIN', senha: true, teclado: TextInputType.number,
+                  formatadores: fmt, acao: TextInputAction.done, erro: erro, onSubmitted: (_) => salvar())),
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-            FilledButton(onPressed: salvar, child: const Text('Salvar PIN')),
+            VizinhosFoco.marca('cancelar', TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar'))),
+            VizinhosFoco.marca('principal', FilledButton(onPressed: salvar, child: const Text('Salvar PIN'))),
           ],
-        );
+        ));
       },
     ),
   );

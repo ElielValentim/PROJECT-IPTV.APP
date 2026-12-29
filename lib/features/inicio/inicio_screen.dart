@@ -308,7 +308,7 @@ class InicioView extends StatelessWidget {
       tv: tv,
       onFechar: onFecharAviso,
       onAcao: a.renovar ? onRenovar : null,
-      rotuloAcao: 'Renovar',
+      rotuloAcao: a.rotuloAcao ?? 'Renovar',
     );
   }
 

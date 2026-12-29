@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../iptv/net/xtream_net.dart';
 import 'armazenamento_seguro.dart';
 
 enum TipoLista { xtream, m3u, arquivo, mac }
@@ -26,6 +27,7 @@ class ListaConfig {
     this.userAgentManual,
     this.uaDetectado,
     this.baseDetectada,
+    this.versaoConta,
   });
 
   final String id;
@@ -57,6 +59,14 @@ class ListaConfig {
   /// Endereço final do servidor depois dos redirecionamentos.
   final String? baseDetectada;
 
+  /// `atualizado_em` da lista da conta, no texto exato do servidor (volta em
+  /// `se_atualizado_em` ao editar).
+  final String? versaoConta;
+
+  /// Lista guardada na conta (do admin ou do cliente). O `admin-` vem da 1.0.10
+  /// e é mantido: favoritos e progresso estão ligados a este id.
+  bool get naConta => id.startsWith('admin-');
+
   /// UA usado em API, M3U, EPG e no player.
   String? get uaEfetivo =>
       (userAgentManual != null && userAgentManual!.trim().isNotEmpty) ? userAgentManual!.trim() : uaDetectado;
@@ -77,6 +87,7 @@ class ListaConfig {
     userAgentManual: userAgentManual,
     uaDetectado: ua ?? uaDetectado,
     baseDetectada: base ?? baseDetectada,
+    versaoConta: versaoConta,
   );
 
   /// Troca o User-Agent manual (`null`/vazio = automático).
@@ -95,6 +106,7 @@ class ListaConfig {
     userAgentManual: (ua == null || ua.trim().isEmpty) ? null : ua.trim(),
     uaDetectado: uaDetectado,
     baseDetectada: baseDetectada,
+    versaoConta: versaoConta,
   );
 
   bool get doAdmin => origem == OrigemLista.admin;
@@ -129,6 +141,7 @@ class ListaConfig {
     userAgentManual: userAgentManual,
     uaDetectado: uaDetectado,
     baseDetectada: (servidor == null || servidor == this.servidor) ? baseDetectada : null,
+    versaoConta: versaoConta,
   );
 
   Map<String, dynamic> toMap() => {
@@ -146,6 +159,7 @@ class ListaConfig {
     'userAgentManual': userAgentManual,
     'uaDetectado': uaDetectado,
     'baseDetectada': baseDetectada,
+    'versaoConta': versaoConta,
   };
 
   factory ListaConfig.fromMap(Map<String, dynamic> m) => ListaConfig(
@@ -166,32 +180,60 @@ class ListaConfig {
     userAgentManual: m['userAgentManual'] as String?,
     uaDetectado: m['uaDetectado'] as String?,
     baseDetectada: m['baseDetectada'] as String?,
+    versaoConta: m['versaoConta'] as String?,
   );
 
-  /// Linha da tabela `listas` do Supabase.
-  static ListaConfig? doSupabase(Map<String, dynamic> m) {
+  /// Resposta do `GET /api/app/lista` (contrato §10).
+  static ListaConfig? daConta(Map<String, dynamic> m) {
     final id = m['id']?.toString();
-    final tipo = m['tipo']?.toString();
-    final servidor = m['url_servidor']?.toString();
-    if (id == null || servidor == null || servidor.isEmpty) return null;
-    final ehXtream = tipo == 'xtream';
+    final d = m['dados'];
+    if (id == null || id.isEmpty || d is! Map) return null;
+    String? txt(String k) {
+      final v = d[k]?.toString().trim() ?? '';
+      return v.isEmpty ? null : v;
+    }
+
+    final tipo = switch (m['tipo']?.toString()) {
+      'xtream' => TipoLista.xtream,
+      'm3u' => TipoLista.m3u,
+      'mac' => TipoLista.mac,
+      _ => null,
+    };
+    if (tipo == null) return null;
+    final nome = m['nome']?.toString().trim() ?? '';
+    final versao = m['atualizado_em']?.toString();
     return ListaConfig(
       id: 'admin-$id',
-      nome: (m['nome']?.toString().trim().isNotEmpty ?? false) ? m['nome'].toString() : 'Minha lista',
-      tipo: switch (tipo) {
-        'xtream' => TipoLista.xtream,
-        'mac' => TipoLista.mac,
-        _ => TipoLista.m3u,
-      },
-      origem: OrigemLista.admin,
-      servidor: ehXtream ? servidor : null,
-      usuario: m['login']?.toString(),
-      senha: m['senha']?.toString(),
-      url: ehXtream ? null : servidor,
-      epgUrl: (m['epg_url']?.toString().isEmpty ?? true) ? null : m['epg_url'].toString(),
-      atualizadoEm: DateTime.tryParse(m['atualizado_em']?.toString() ?? ''),
+      nome: nome.isEmpty ? 'Minha lista' : nome,
+      tipo: tipo,
+      origem: m['origem'] == 'usuario' ? OrigemLista.usuario : OrigemLista.admin,
+      servidor: txt('servidor'),
+      usuario: tipo == TipoLista.mac ? txt('mac') : txt('usuario'),
+      senha: txt('senha'),
+      url: tipo == TipoLista.mac ? txt('portal') : txt('url'),
+      epgUrl: txt('epg'),
+      atualizadoEm: DateTime.tryParse(versao ?? ''),
+      versaoConta: versao,
     );
   }
+
+  /// Esta lista depois de gravada na conta, com o id e a data do servidor.
+  ListaConfig naContaCom({required String id, String? versao}) => ListaConfig(
+    id: 'admin-$id',
+    nome: nome,
+    tipo: tipo,
+    origem: OrigemLista.usuario,
+    servidor: servidor,
+    usuario: usuario,
+    senha: senha,
+    url: url,
+    epgUrl: epgUrl,
+    atualizadoEm: DateTime.tryParse(versao ?? ''),
+    userAgentManual: userAgentManual,
+    uaDetectado: uaDetectado,
+    baseDetectada: baseDetectada,
+    versaoConta: versao,
+  );
 
   /// Muda o necessário para precisar baixar a lista de novo?
   bool mesmaFonte(ListaConfig o) =>
@@ -201,6 +243,18 @@ class ListaConfig {
       senha == o.senha &&
       url == o.url &&
       caminhoArquivo == o.caminhoArquivo;
+
+  /// É outro conteúdo (outro servidor, outra URL)? Nesse caso os ids dos itens
+  /// mudam e os favoritos são procurados pelo nome. Trocar só o usuário ou a
+  /// senha no mesmo servidor Xtream mantém os ids.
+  bool outroConteudo(ListaConfig o) {
+    if (tipo != o.tipo) return true;
+    if (tipo == TipoLista.xtream) {
+      return EntradaXtream.normalizarServidor(servidor ?? '').toLowerCase() !=
+          EntradaXtream.normalizarServidor(o.servidor ?? '').toLowerCase();
+    }
+    return !mesmaFonte(o);
+  }
 }
 
 /// Guarda as listas no armazenamento criptografado.
@@ -230,9 +284,10 @@ class ListasStore {
   Future<List<ListaConfig>> listasDoUsuario() => _ler(_chaveUsuario);
   Future<void> salvarListasDoUsuario(List<ListaConfig> l) => _gravar(_chaveUsuario, l);
 
-  /// Cópia local das listas do admin (para funcionar offline).
-  Future<List<ListaConfig>> listasDoAdminEmCache() => _ler(_chaveAdmin);
-  Future<void> salvarListasDoAdmin(List<ListaConfig> l) => _gravar(_chaveAdmin, l);
+  /// Cópia local da lista da conta (para funcionar offline). A chave é a mesma
+  /// da 1.0.10.
+  Future<List<ListaConfig>> listasDaConta() => _ler(_chaveAdmin);
+  Future<void> salvarListasDaConta(List<ListaConfig> l) => _gravar(_chaveAdmin, l);
 }
 
 final listasStoreProvider = Provider<ListasStore>(

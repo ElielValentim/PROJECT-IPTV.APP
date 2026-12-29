@@ -40,6 +40,7 @@ class LogicaPresenca {
   /// Último valor confirmado no servidor (`null` = nunca gravado nesta sessão).
   bool? _gravado;
   bool _gravando = false;
+  Future<void>? _emCurso;
 
   Timer? _espera;
   Timer? _renovacao;
@@ -97,6 +98,26 @@ class LogicaPresenca {
     _agendar(imediato: true);
   }
 
+  /// Vai sair da conta: nada mais é gravado, e quem chama grava o `false` depois
+  /// da gravação que estiver em curso (senão um `true` atrasado ficaria por último).
+  Future<void> encerrar() async {
+    _logado = false;
+    _playerAberto = false;
+    for (final t in [_espera, _renovacao, _pausaTimer, _tentativa]) {
+      t?.cancel();
+    }
+    _renovacao = null;
+    _tentativa = null;
+    _gravado = null;
+    try {
+      await _emCurso;
+    } catch (_) {}
+    _espera?.cancel();
+    _tentativa?.cancel();
+    _tentativa = null;
+    _gravado = null;
+  }
+
   void logado() {
     _logado = true;
   }
@@ -123,7 +144,7 @@ class LogicaPresenca {
     }
     _gravando = true;
     try {
-      await gravar(alvo);
+      await (_emCurso = gravar(alvo));
       _gravado = alvo;
       _tentativa?.cancel();
       _tentativa = null;
@@ -133,6 +154,7 @@ class LogicaPresenca {
       _tentativa = Timer(novaTentativa, () => unawaited(_sincronizar(renovando: renovando)));
     } finally {
       _gravando = false;
+      _emCurso = null;
     }
     // O estado pode ter mudado enquanto gravava.
     if (assistindo != _gravado && _tentativa == null) _agendar();
@@ -172,7 +194,10 @@ class PresencaController extends Notifier<void> with WidgetsBindingObserver {
         _logica.logado();
       }
     });
+    final acesso = ref.read(acessoProvider.notifier);
+    acesso.pararPresenca = _logica.encerrar;
     ref.onDispose(() {
+      acesso.pararPresenca = null;
       WidgetsBinding.instance.removeObserver(this);
       _eventos?.cancel();
       _logica.dispose();

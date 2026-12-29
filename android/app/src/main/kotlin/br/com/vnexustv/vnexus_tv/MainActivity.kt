@@ -1,11 +1,16 @@
 package br.com.vnexustv.vnexus_tv
 
 import android.Manifest
+import android.app.ActivityManager
+import android.app.UiModeManager
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.pm.PackageManager
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import android.speech.SpeechRecognizer
 import androidx.core.content.FileProvider
@@ -15,6 +20,40 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 class MainActivity : FlutterActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        limparRecentesAntigos()
+    }
+
+    /**
+     * App duplicado nos recentes (APP-05): até a 1.0.9 a atividade tinha afinidade vazia,
+     * e o cartão criado por ela continua nos recentes depois de atualizar. Tira só os
+     * cartões antigos desta mesma atividade; o atual fica. Na TV não faz nada.
+     */
+    private fun limparRecentesAntigos() {
+        try {
+            val modo = getSystemService(Context.UI_MODE_SERVICE) as UiModeManager
+            if (modo.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION) return
+            val gerenciador = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val tarefas = gerenciador.appTasks
+            // Sem reconhecer a tarefa atual na lista, não apaga nada.
+            if (tarefas.none { idDaTarefa(it) == taskId }) return
+            for (tarefa in tarefas) {
+                if (idDaTarefa(tarefa) == taskId) continue
+                if (tarefa.taskInfo.baseIntent.component?.className != MainActivity::class.java.name) continue
+                tarefa.finishAndRemoveTask()
+            }
+        } catch (_: Exception) {
+            // Limpeza opcional: nunca impede o app de abrir.
+        }
+    }
+
+    /** Antes do Android 10, `id` vem -1 numa tarefa parada; o `persistentId` é o que vale. */
+    @Suppress("DEPRECATION")
+    private fun idDaTarefa(tarefa: ActivityManager.AppTask): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) tarefa.taskInfo.taskId
+        else tarefa.taskInfo.persistentId
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)

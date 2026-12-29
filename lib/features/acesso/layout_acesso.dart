@@ -4,6 +4,8 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/constants.dart';
 import '../../core/device/device_profile.dart';
+import '../../core/tv/entrada_windows.dart';
+import '../../core/tv/vizinhos_foco.dart';
 import '../../core/widgets/comuns.dart';
 import '../../core/widgets/suporte_whatsapp.dart';
 import '../../core/widgets/vn/vn.dart';
@@ -26,6 +28,8 @@ class LayoutAcesso extends ConsumerWidget {
     this.mostrarLogo = true,
     this.corIcone = VnCor.ambar,
     this.mostrarAviso = true,
+    this.botaoNoWindows = false,
+    this.rodape = const [],
   });
 
   final IconData? icone;
@@ -40,6 +44,13 @@ class LayoutAcesso extends ConsumerWidget {
 
   /// "O VNEXUS TV é apenas um reprodutor…" no rodapé do formulário.
   final bool mostrarAviso;
+
+  /// No Windows, mostra o botão do WhatsApp: no formulário, no lugar do QR Code;
+  /// no cartão, junto com ele.
+  final bool botaoNoWindows;
+
+  /// Itens do formulário depois do WhatsApp.
+  final List<Widget> rodape;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -67,7 +78,8 @@ class LayoutAcesso extends ConsumerWidget {
               colors: [VnCor.ciano.withValues(alpha: .10), Colors.transparent],
             ),
           ),
-          child: SafeArea(child: corpo),
+          // O fundo cobre a tela toda mesmo com pouco conteúdo.
+          child: SizedBox.expand(child: SafeArea(child: corpo)),
         ),
       ),
     );
@@ -93,6 +105,7 @@ class LayoutAcesso extends ConsumerWidget {
   );
 
   Widget _formulario(BuildContext context, bool tv, String numero) {
+    final qr = tv && !(botaoNoWindows && entradaWindows);
     final esquerda = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -109,12 +122,13 @@ class LayoutAcesso extends ConsumerWidget {
         ],
         const SizedBox(height: 18),
         ...filhos,
-        if (mostrarSuporte && !tv) ...[
+        if (mostrarSuporte && !qr) ...[
           const SizedBox(height: 16),
-          Align(alignment: Alignment.centerLeft, child: _whatsBotao(context, numero)),
+          Align(alignment: Alignment.centerLeft, child: VizinhosFoco.marca('whatsapp', _whatsBotao(context, numero))),
           const SizedBox(height: 10),
           Text('WhatsApp ${formatarWhatsapp(numero)}', style: VnTipo.sora(13, cor: VnCor.mu)),
         ],
+        ...rodape,
         if (mostrarAviso) ...[
           const SizedBox(height: 22),
           _aviso(),
@@ -131,7 +145,7 @@ class LayoutAcesso extends ConsumerWidget {
         children: [
           Expanded(flex: 11, child: SingleChildScrollView(child: FocusTraversalGroup(child: esquerda))),
           const SizedBox(width: 40),
-          Expanded(flex: 10, child: mostrarSuporte ? Center(child: _CartaoQr(numero: numero, mensagem: mensagemWhatsapp)) : const SizedBox()),
+          Expanded(flex: 10, child: mostrarSuporte && qr ? Center(child: SingleChildScrollView(child: _CartaoQr(numero: numero, mensagem: mensagemWhatsapp))) : const SizedBox()),
         ],
       ),
     );
@@ -174,7 +188,7 @@ class LayoutAcesso extends ConsumerWidget {
           ],
           const SizedBox(height: 18),
           ...filhos,
-          if (mostrarSuporte && !tv) ...[
+          if (mostrarSuporte && (!tv || (botaoNoWindows && entradaWindows))) ...[
             const SizedBox(height: 12),
             Center(
               child: VnBotao(

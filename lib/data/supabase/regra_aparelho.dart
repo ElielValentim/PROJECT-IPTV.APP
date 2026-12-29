@@ -25,6 +25,19 @@ class RegraAparelho {
   }) =>
       !loginPendente && registradoPara == uid && !aparelhoRegistrado;
 
+  /// UPDATE do tempo real em `aparelhos` muda algo que o app usa? O servidor
+  /// manda a linha nova sem a antiga, então a comparação é com a última resposta
+  /// do `verificar_acesso`. Último acesso, versão e "assistindo" não contam: cada
+  /// verificação gravava, a gravação gerava um evento e o evento verificava (APP-20).
+  static bool updateImporta(Map<String, dynamic> novo, List<AparelhoInfo> conhecidos) {
+    if (novo['id'] == null || !novo.containsKey('ativo')) return true;
+    final n = AparelhoInfo.fromMap(novo);
+    for (final a in conhecidos) {
+      if (a.id == n.id) return a.ativo != n.ativo || a.nome != n.nome || a.plataforma != n.plataforma || a.modelo != n.modelo;
+    }
+    return true;
+  }
+
   /// DELETE do tempo real em `aparelhos` é deste aparelho? Sem `REPLICA IDENTITY
   /// FULL` o registro antigo traz só o `id`; com ela, traz também o `device_id`.
   static bool deleteEhDeste(Map<String, dynamic> antigo, {String? meuAparelhoId, required String deviceId}) {

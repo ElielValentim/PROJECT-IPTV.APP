@@ -2,6 +2,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../widgets/vn/vn_estrutura.dart' show NoLupa;
+import 'entrada_windows.dart';
+
 /// Liga o menu lateral da TV ao conteúdo (PROMPT L, DECISOES 56).
 ///
 /// O conteúdo do `AppShell` fica num `Navigator` aninhado (ShellRoute do
@@ -54,7 +57,13 @@ class _FocoRailTvState extends State<FocoRailTv> {
       (e is KeyDownEvent || e is KeyRepeatEvent) && e.logicalKey == k;
 
   /// Campo de texto em edição: a seta move o cursor (como o protótipo faz com INPUT).
-  static bool _editandoTexto(FocusNode f) => f.context?.findAncestorStateOfType<EditableTextState>() != null;
+  /// No Windows, com o cursor no começo do texto, a esquerda sai do campo.
+  static bool _editandoTexto(FocusNode f) {
+    final e = f.context?.findAncestorStateOfType<EditableTextState>();
+    if (e == null) return false;
+    final s = e.textEditingValue.selection;
+    return !(entradaWindows && s.isCollapsed && s.baseOffset <= 0);
+  }
 
   static List<FocusNode> _focaveis(FocusNode raiz) => [
     for (final n in raiz.traversalDescendants)
@@ -66,7 +75,30 @@ class _FocoRailTvState extends State<FocoRailTv> {
     if (kDebugMode) debugPrint('Foco TV ($quem): ${de.debugLabel ?? de.rect} → ${para.debugLabel ?? para.rect}');
   }
 
+  /// Direita a partir de um item abaixo do cabeçalho: a lupa não toma o lugar do
+  /// conteúdo só por estar mais perto (primeiro canal → "Tela cheia").
+  KeyEventResult _direitaSemLupa() {
+    final f = FocusManager.instance.primaryFocus;
+    if (f == null || !f.ancestors.contains(_noConteudo) || _editandoTexto(f)) return KeyEventResult.ignored;
+    final itens = _focaveis(_noConteudo);
+    final lupa = itens.whereType<NoLupa>().firstOrNull;
+    final de = f.rect;
+    if (lupa == null || de.top < lupa.rect.bottom) return KeyEventResult.ignored;
+    if (!f.focusInDirection(TraversalDirection.right)) return KeyEventResult.ignored;
+    FocusManager.instance.applyFocusChangesIfNeeded();
+    if (lupa.hasPrimaryFocus) {
+      final alvo = maisProximoNaDirecao(de, [for (final n in itens) if (n is! NoLupa) (n, n.rect)], TraversalDirection.right);
+      if (alvo != null) {
+        // Esquece o passo até a lupa, senão a próxima seta parte de um caminho que não houve.
+        FocusTraversalGroup.maybeOf(f.context!)?.invalidateScopeData(f.nearestScope!);
+        alvo.requestFocus();
+      }
+    }
+    return KeyEventResult.handled;
+  }
+
   KeyEventResult _teclaConteudo(FocusNode _, KeyEvent e) {
+    if (_tecla(e, LogicalKeyboardKey.arrowRight)) return _direitaSemLupa();
     if (!_tecla(e, LogicalKeyboardKey.arrowLeft)) return KeyEventResult.ignored;
     final f = FocusManager.instance.primaryFocus;
     if (f == null || !f.ancestors.contains(_noConteudo) || _editandoTexto(f)) return KeyEventResult.ignored;
@@ -87,7 +119,8 @@ class _FocoRailTvState extends State<FocoRailTv> {
       alvo = ultimo;
     } else if (conteudo.isNotEmpty) {
       // Primeiro item focável do conteúdo: o de cima, e à esquerda na mesma altura.
-      alvo = (conteudo.toList()
+      final semLupa = [for (final n in conteudo) if (n is! NoLupa) n];
+      alvo = ((semLupa.isEmpty ? conteudo : semLupa)
             ..sort((a, b) {
               final t = a.rect.top.compareTo(b.rect.top);
               return t != 0 ? t : a.rect.left.compareTo(b.rect.left);

@@ -8,6 +8,7 @@ class Rotas {
   static const atualizacao = '/atualizacao';
   static const login = '/login';
   static const cadastro = '/cadastro';
+  static const esqueciSenha = '/esqueci-senha';
   static const aguardando = '/aguardando';
   static const bloqueado = '/bloqueado';
   static const vencido = '/vencido';
@@ -43,6 +44,7 @@ class Rotas {
     atualizacao,
     login,
     cadastro,
+    esqueciSenha,
     aguardando,
     bloqueado,
     vencido,

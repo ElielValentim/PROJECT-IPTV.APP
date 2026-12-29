@@ -8,8 +8,10 @@ import '../../core/errors.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/versao.dart';
+import '../../core/tv/entrada_windows.dart';
 import '../../core/tv/focus_card.dart';
 import '../../core/tv/tv_text_field.dart';
+import '../../core/tv/vizinhos_foco.dart';
 import '../../core/widgets/comuns.dart';
 import '../../core/widgets/suporte_whatsapp.dart';
 import '../../core/widgets/vn/vn.dart';
@@ -20,12 +22,16 @@ import '../../data/local/preferencias_vod.dart';
 import '../../data/local/preferences.dart';
 import '../../data/supabase/acesso_controller.dart';
 import '../../data/supabase/regra_aparelho.dart';
+import '../../data/supabase/regras_acesso.dart';
 import '../../data/supabase/auth_repository.dart';
 import '../../data/local/armazenamento_seguro.dart';
 import '../../router/rotas.dart';
 import '../acesso/layout_acesso.dart';
+import '../auth/alterar_senha_screen.dart';
 import '../conteudo/providers.dart';
 import '../../data/iptv/net/http_lista.dart';
+import '../conexao/teste_conexao_screen.dart';
+import '../sugestoes/sugestao_screen.dart';
 import '../listas/diagnostico_screen.dart';
 import '../listas/listas_controller.dart';
 
@@ -274,6 +280,7 @@ class _Conta extends ConsumerWidget {
       final d = estado.diasParaVencer;
       if (info?.isAdmin ?? false) return 'administrador';
       if (d == null) return 'vencimento';
+      if (info?.testeAte != null) return d <= 0 ? 'termina hoje' : 'termina em $d dia${d == 1 ? '' : 's'}';
       if (d < 0) return 'vencida';
       return d == 0 ? 'vence hoje' : 'vence em $d dia${d == 1 ? '' : 's'}';
     }
@@ -303,6 +310,7 @@ class _Conta extends ConsumerWidget {
                 ? '—'
                 : '${info.vencimento!.day.toString().padLeft(2, '0')}/${info.vencimento!.month.toString().padLeft(2, '0')}',
             venceTexto: venceTexto(),
+            teste: info.testeAte == null || info.isAdmin ? null : 'Teste grátis até ${RegrasAcesso.dataHoraBr(info.testeAte!)}',
             telasEmUso: emUso,
             telas: info.telasPermitidas,
             listas: listas,
@@ -322,6 +330,9 @@ class _Conta extends ConsumerWidget {
                 podeRemover && a.id != null ? () => _desconectar(context, ref, a.id!, atual: a.atual) : null,
             ],
             onRenovar: () => abrirWhatsappSuporte(context, ref),
+            onAlterarSenha: estado.modoDesenvolvedor || ref.watch(authRepositoryProvider).uid == null
+                ? null
+                : () => AlterarSenhaScreen.abrir(context),
             onSair: estado.modoDesenvolvedor
                 ? null
                 : () async {
@@ -380,15 +391,15 @@ class _Conta extends ConsumerWidget {
     final ctrl = TextEditingController(text: atual);
     final novo = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => VizinhosFoco(vizinhos: VizinhosFoco.dialogo, child: AlertDialog(
         title: const Text('Nome do aparelho'),
-        content: TvTextField(controller: ctrl, rotulo: 'Nome', autofocus: true, acao: TextInputAction.done,
-            onSubmitted: (v) => Navigator.pop(ctx, v)),
+        content: VizinhosFoco.marca('campo', TvTextField(controller: ctrl, rotulo: 'Nome', autofocus: true, acao: TextInputAction.done,
+            onSubmitted: (v) => Navigator.pop(ctx, v))),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Salvar')),
+          VizinhosFoco.marca('cancelar', TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar'))),
+          VizinhosFoco.marca('principal', FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Salvar'))),
         ],
-      ),
+      )),
     );
     ctrl.dispose();
     if (novo == null || novo.trim().isEmpty) return;
@@ -430,6 +441,8 @@ class _Listas extends ConsumerWidget {
     final estado = ref.watch(listasProvider);
     final sync = ref.watch(syncProvider);
     final destaque = Theme.of(context).colorScheme.primary;
+    final comLogin = ref.watch(uidContaProvider)() != null;
+    final daConta = estado.daConta;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -459,6 +472,14 @@ class _Listas extends ConsumerWidget {
                         const SizedBox(width: 6),
                         Text('Enviada pelo administrador', style: AppText.sora(12, peso: 600, cor: destaque)),
                       ]),
+                    )
+                  else if (comLogin)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        l.naConta ? 'Guardada na sua conta, em todos os seus aparelhos' : 'Só neste aparelho',
+                        style: AppText.sora(12, cor: AppColors.mu),
+                      ),
                     ),
                   if (l.tipo == TipoLista.xtream)
                     Padding(
@@ -511,6 +532,19 @@ class _Listas extends ConsumerWidget {
                         label: const Text('User-Agent'),
                       ),
                     ],
+                    // Fora do protótipo (APP-10): pedir a remoção e guardar na conta.
+                    if (l.doAdmin && l.naConta)
+                      OutlinedButton.icon(
+                        onPressed: () => _pedirRemocao(context, ref),
+                        icon: const Icon(Icons.outgoing_mail),
+                        label: const Text('Pedir remoção'),
+                      ),
+                    if (comLogin && daConta == null && estado.erroConta == null && !l.naConta && l.tipo != TipoLista.arquivo)
+                      OutlinedButton.icon(
+                        onPressed: () => _guardarNaConta(context, ref, l),
+                        icon: const Icon(Icons.cloud_upload_outlined),
+                        label: const Text('Guardar na minha conta'),
+                      ),
                     if (!l.doAdmin) ...[
                       OutlinedButton.icon(
                         onPressed: () => context.push(Rotas.conectarLista, extra: l),
@@ -523,7 +557,12 @@ class _Listas extends ConsumerWidget {
                             context: context,
                             builder: (ctx) => AlertDialog(
                               title: const Text('Remover lista?'),
-                              content: Text('A lista "${l.nome}", seus favoritos e o histórico dela serão apagados deste aparelho.'),
+                              content: Text(
+                                l.naConta
+                                    ? 'A lista "${l.nome}" será removida da sua conta e de todos os seus aparelhos. '
+                                          'Seus favoritos e o "Continuar assistindo" voltam quando você adicionar outra lista com os mesmos títulos.'
+                                    : 'A lista "${l.nome}", seus favoritos e o histórico dela serão apagados deste aparelho.',
+                              ),
                               actions: [
                                 TextButton(autofocus: true, onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
                                 FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Remover')),
@@ -548,13 +587,73 @@ class _Listas extends ConsumerWidget {
             ),
           ),
         const SizedBox(height: 12),
-        FilledButton.icon(
-          onPressed: () => context.push(Rotas.conectarLista),
-          icon: const Icon(Icons.add_rounded),
-          label: const Text('Adicionar lista'),
-        ),
+        // Uma lista por conta: outra só entra depois que esta sair.
+        if (daConta == null || !comLogin)
+          FilledButton.icon(
+            onPressed: () => context.push(Rotas.conectarLista),
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('Adicionar lista'),
+          )
+        else
+          Text(
+            daConta.doAdmin
+                ? 'Sua conta usa uma lista por vez. Para adicionar a sua, peça a remoção da lista enviada pelo administrador.'
+                : 'Sua conta usa uma lista por vez. Para usar outra, edite ou remova a atual.',
+            style: AppText.sora(13, cor: AppColors.mu),
+          ),
       ],
     );
+  }
+}
+
+Future<bool> _confirmar(BuildContext context, {required String titulo, required String texto, required String acao}) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(titulo),
+        content: Text(texto),
+        actions: [
+          TextButton(autofocus: true, onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(acao)),
+        ],
+      ),
+    ) ??
+    false;
+
+Future<void> _pedirRemocao(BuildContext context, WidgetRef ref) async {
+  final ok = await _confirmar(
+    context,
+    titulo: 'Pedir a remoção da lista?',
+    texto: 'O administrador recebe o seu pedido. Até ele remover, a lista continua funcionando. Depois você pode adicionar a sua.',
+    acao: 'Pedir remoção',
+  );
+  if (!ok) return;
+  try {
+    final novo = await ref.read(listasProvider.notifier).pedirRemocao();
+    if (context.mounted) {
+      mostrarMensagem(context, novo ? 'Pedido enviado ao administrador.' : 'Seu pedido já foi enviado. Aguarde o administrador.');
+    }
+  } catch (e) {
+    if (context.mounted) mostrarMensagem(context, mensagemAmigavel(e), erro: true);
+  }
+}
+
+/// A lista pode ser de outra pessoa que usou este aparelho: só sobe para a conta
+/// com a confirmação de quem está logado.
+Future<void> _guardarNaConta(BuildContext context, WidgetRef ref, ListaConfig l) async {
+  final ok = await _confirmar(
+    context,
+    titulo: 'Esta lista é sua?',
+    texto: 'A lista "${l.nome}", com o usuário e a senha dela, será guardada na sua conta e vai aparecer em todos os seus aparelhos. '
+        'Confirme só se a lista for sua.',
+    acao: 'É minha, guardar',
+  );
+  if (!ok) return;
+  try {
+    await ref.read(listasProvider.notifier).guardarNaConta(l.id);
+    if (context.mounted) mostrarMensagem(context, 'Lista guardada na sua conta.');
+  } catch (e) {
+    if (context.mounted) mostrarMensagem(context, mensagemAmigavel(e), erro: true);
   }
 }
 
@@ -1049,6 +1148,14 @@ class _Aparencia extends ConsumerWidget {
         valor: s.reduzirAnimacoes,
         onChanged: (v) => ref.read(settingsProvider.notifier).atualizar(s.copyWith(reduzirAnimacoes: v)),
       ),
+      // Fora do protótipo (APP-17), só no Windows.
+      if (entradaWindows)
+        VnLinhaConfig(
+          titulo: 'Mostrar teclas na tela da busca',
+          subtitulo: 'Letras e números para clicar com o mouse ou usar com as setas. O teclado do computador continua funcionando.',
+          valor: s.teclasNaBusca,
+          onChanged: (v) => ref.read(settingsProvider.notifier).atualizar(s.copyWith(teclasNaBusca: v)),
+        ),
     ]);
   }
 }
@@ -1085,6 +1192,22 @@ class _Sobre extends ConsumerWidget {
           LinhaInfo('WhatsApp de suporte', formatarWhatsapp(whats)),
         ]),
         const SizedBox(height: 12),
+        // Fora do protótipo (APP-15).
+        VnLinhaConfig(
+          titulo: 'Testar conexão',
+          subtitulo: 'Velocidade e tempo de resposta da internet deste aparelho.',
+          direita: const Icon(Icons.chevron_right_rounded, color: VnCor.mu),
+          onTap: () => TesteConexaoScreen.abrir(context),
+        ),
+        // Fora do protótipo (APP-11); a TV fica sem a opção.
+        if (SugestaoScreen.disponivel(perfil))
+          VnLinhaConfig(
+            titulo: 'Enviar sugestão ou problema',
+            subtitulo: 'Conte o que podemos melhorar ou o que não funcionou.',
+            direita: const Icon(Icons.chevron_right_rounded, color: VnCor.mu),
+            onTap: () => SugestaoScreen.abrir(context),
+          ),
+        const SizedBox(height: 4),
         _cartao([Text(AppConst.avisoLegal, style: AppText.sora(14, cor: AppColors.tx, altura: 1.5))]),
         const SizedBox(height: 16),
         const Center(child: SuporteWhatsapp()),
@@ -1112,7 +1235,9 @@ class ContaView extends StatelessWidget {
     this.offline = false,
     this.aparelhos = const [],
     this.desconectar = const [],
+    this.teste,
     this.onRenovar,
+    this.onAlterarSenha,
     this.onSair,
     this.tv = false,
   });
@@ -1125,6 +1250,9 @@ class ContaView extends StatelessWidget {
   final String plano;
   final String vencimento;
   final String venceTexto;
+
+  /// "Teste grátis até dd/mm, hh:mm"; nulo = mensalidade comum.
+  final String? teste;
   final int telasEmUso;
   final int telas;
   final int listas;
@@ -1136,6 +1264,9 @@ class ContaView extends StatelessWidget {
   /// Ação "Desconectar" de cada aparelho (mesma ordem de [aparelhos]); nulo = sem botão.
   final List<VoidCallback?> desconectar;
   final VoidCallback? onRenovar;
+
+  /// Fora do protótipo (APP-22).
+  final VoidCallback? onAlterarSenha;
   final VoidCallback? onSair;
   final bool tv;
 
@@ -1179,12 +1310,17 @@ class ContaView extends StatelessWidget {
               return Wrap(spacing: 10, runSpacing: 10, children: [for (final b in blocos) SizedBox(width: w, child: b)]);
             },
           ),
+          if (teste != null) ...[
+            const SizedBox(height: 12),
+            Text(teste!, style: VnTipo.sora(13, peso: 600, cor: VnCor.ambar)),
+          ],
           const SizedBox(height: 14),
           Wrap(
             spacing: 10,
             runSpacing: 10,
             children: [
-              if (!admin && onRenovar != null) VnBotao(texto: 'Renovar mensalidade', primario: true, pequeno: true, onTap: onRenovar!),
+              if (!admin && onRenovar != null) VnBotao(texto: teste == null ? 'Renovar mensalidade' : 'Assinar', primario: true, pequeno: true, onTap: onRenovar!),
+              if (onAlterarSenha != null) VnBotao(texto: 'Alterar senha', pequeno: true, onTap: onAlterarSenha!),
               if (onSair != null) VnBotao(texto: 'Sair da conta', pequeno: true, onTap: onSair!),
             ],
           ),

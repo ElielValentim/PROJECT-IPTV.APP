@@ -20,6 +20,9 @@ import 'regras_acesso.dart';
 /// existir (recusada ou excluída no painel). Listas e presença limpam o que é dela.
 const eventoContaRemovida = 'conta_removida';
 
+/// Este aparelho foi desconectado da conta: a cópia da lista da conta sai dele.
+const eventoAparelhoRemovido = 'aparelho_removido';
+
 /// Eventos de tempo real (nome da tabela que mudou). Outros módulos escutam
 /// para recarregar a lista do admin, os avisos etc.
 final eventosTempoRealProvider = Provider<StreamController<String>>((ref) {
@@ -48,7 +51,16 @@ class AcessoController extends Notifier<EstadoAcesso>
   bool _removendoConta = false;
   Timer? _debounce;
   Timer? _periodico;
+  Timer? _fimDoTeste;
   StreamSubscription<AuthState>? _authSub;
+
+  /// Hora do servidor na última resposta e o tempo corrido desde então, sem
+  /// depender do relógio do aparelho (APP-20).
+  DateTime? _horaServidor;
+  final _desdeHoraServidor = Stopwatch();
+
+  /// A presença registra aqui como parar antes de a sessão ser encerrada.
+  Future<void> Function()? pararPresenca;
 
   /// `aparelhos.id` deste aparelho (para reconhecer o DELETE no tempo real).
   String? _meuAparelhoId;
@@ -78,6 +90,7 @@ class AcessoController extends Notifier<EstadoAcesso>
       WidgetsBinding.instance.removeObserver(this);
       _periodico?.cancel();
       _debounce?.cancel();
+      _fimDoTeste?.cancel();
       _authSub?.cancel();
       _pararTempoReal();
       _pararConfigSemSessao();
@@ -92,11 +105,17 @@ class AcessoController extends Notifier<EstadoAcesso>
   }
 
   /// Confere o acesso no servidor (ou no cache, se estiver sem internet).
-  Future<void> verificar() {
-    return _rodando ??= _verificar().whenComplete(() => _rodando = null);
+  Future<void> verificar() => _iniciarVerificacao(gravarUso: true);
+
+  /// Verificação pedida por um evento do servidor: não grava o último acesso,
+  /// senão a própria gravação geraria outro evento (APP-20).
+  Future<void> _verificarPorEvento() => _iniciarVerificacao(gravarUso: false);
+
+  Future<void> _iniciarVerificacao({required bool gravarUso}) {
+    return _rodando ??= _verificar(gravarUso: gravarUso).whenComplete(() => _rodando = null);
   }
 
-  Future<void> _verificar() async {
+  Future<void> _verificar({required bool gravarUso}) async {
     final perfil = ref.read(deviceProfileProvider);
     final sb = _sb;
 
@@ -143,17 +162,18 @@ class AcessoController extends Notifier<EstadoAcesso>
       final prefs = ref.read(sharedPrefsProvider);
       final registradoPara = prefs.getString(_chaveRegistradoPara);
       final loginPendente = prefs.getBool(_chaveLoginPendente) ?? false;
-      await _registrarAparelho(
-        sb,
-        uid,
-        deviceId,
-        perfil,
-        podeInserir: RegraAparelho.podeInserir(uid: uid, registradoPara: registradoPara, loginPendente: loginPendente),
-      );
+      final podeInserir = RegraAparelho.podeInserir(uid: uid, registradoPara: registradoPara, loginPendente: loginPendente);
+      // O registro vem antes (o servidor confere a vaga); o último acesso, depois,
+      // já com a hora que o servidor respondeu.
+      if (podeInserir) await _registrarAparelho(sb, uid, deviceId, perfil, podeInserir: true);
       final r = await sb
           .rpc('verificar_acesso', params: {'p_device_id': deviceId})
           .timeout(_timeout);
       final info = InfoAcesso.fromMap(Map<String, dynamic>.from(r as Map));
+      _horaServidor = info.servidorAgora;
+      _desdeHoraServidor
+        ..reset()
+        ..start();
       if (info.autenticado && !info.perfilEncontrado) {
         // Conta recusada ou excluída no painel: vence qualquer cache offline.
         await contaRemovida();
@@ -177,7 +197,11 @@ class AcessoController extends Notifier<EstadoAcesso>
         CacheAcesso(info: info, verificadoEmLocal: DateTime.now().toUtc()),
       );
       state = RegrasAcesso.avaliar(info, versaoApp: perfil.versaoApp);
+      _agendarFimDoTeste();
       _iniciarTempoReal(sb, sessao.user.id);
+      if (gravarUso && !podeInserir) {
+        await _registrarAparelho(sb, uid, deviceId, perfil, podeInserir: false);
+      }
     } on AuthException catch (e) {
       if (_ehErroDeRede(e)) {
         _usarCache(perfil.versaoApp);
@@ -193,11 +217,30 @@ class AcessoController extends Notifier<EstadoAcesso>
   }
 
   void _usarCache(String versao) {
-    state = RegrasAcesso.avaliarOffline(
-      _lerCache(),
-      agoraLocal: DateTime.now(),
-      versaoApp: versao,
-    );
+    final cache = _lerCache();
+    var agora = DateTime.now().toUtc();
+    if (cache != null && _horaServidor != null && !agora.isBefore(cache.verificadoEmLocal)) {
+      // Atrasar o relógio com o app aberto não estica o teste grátis.
+      final corrido = cache.verificadoEmLocal.add(horaServidorEstimada().difference(cache.info.servidorAgora));
+      if (agora.isBefore(corrido)) agora = corrido;
+    }
+    state = RegrasAcesso.avaliarOffline(cache, agoraLocal: agora, versaoApp: versao);
+    // Mesma hora usada na regra: o cronômetro para com o aparelho suspenso.
+    _agendarFimDoTeste(cache?.info.servidorAgora.add(agora.difference(cache.verificadoEmLocal)));
+  }
+
+  /// Teste grátis: confere o acesso na hora exata do fim (APP-21).
+  void _agendarFimDoTeste([DateTime? agoraServidor]) {
+    _fimDoTeste?.cancel();
+    final fim = state.info?.testeAte;
+    if (fim == null || state.decisao != DecisaoAcesso.liberado) return;
+    final falta = fim.difference(agoraServidor ?? horaServidorEstimada());
+    _fimDoTeste = Timer(falta.isNegative ? const Duration(seconds: 1) : falta + const Duration(milliseconds: 500), () {
+      if (state.decisao != DecisaoAcesso.liberado) return;
+      // Bloqueia na hora, sem esperar a rede; o servidor confirma em seguida.
+      _usarCache(ref.read(deviceProfileProvider).versaoApp);
+      verificar();
+    });
   }
 
   /// O Supabase Auth respondeu que o usuário do token não existe mais.
@@ -253,6 +296,7 @@ class AcessoController extends Notifier<EstadoAcesso>
     DeviceProfile perfil, {
     required bool podeInserir,
   }) async {
+    final hora = _horaServidorConhecida()?.toIso8601String();
     final prefs = ref.read(sharedPrefsProvider);
     final nome = prefs.getString('aparelho.nome') ?? perfil.nomeSugerido;
     try {
@@ -270,7 +314,7 @@ class AcessoController extends Notifier<EstadoAcesso>
               .from('aparelhos')
               .update({
                 'nome': nome,
-                'ultimo_acesso': DateTime.now().toUtc().toIso8601String(),
+                'ultimo_acesso': ?hora,
                 'versao_app': perfil.versaoApp,
               })
               .eq('usuario_id', uid)
@@ -299,22 +343,28 @@ class AcessoController extends Notifier<EstadoAcesso>
       // Sem vaga: o verificar_acesso a seguir leva à tela de limite de telas.
       if (r.limite) debugPrint('Aparelho: sem tela livre no plano');
     } catch (e) {
-      if (_ehErroDeRede(e)) rethrow;
+      // Depois da verificação o acesso já está decidido: a gravação pode falhar.
+      if (podeInserir && _ehErroDeRede(e)) rethrow;
       debugPrint('Registro do aparelho falhou: ${e.runtimeType}');
     }
+  }
+
+  void _aoMudar(String tabela) {
+    final eventos = ref.read(eventosTempoRealProvider);
+    if (!eventos.isClosed) eventos.add(tabela);
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 700), _verificarPorEvento);
+  }
+
+  /// UPDATE em `aparelhos`: só reage ao que o app usa (ver [RegraAparelho.updateImporta]).
+  @visibleForTesting
+  void aoAtualizarAparelho(Map<String, dynamic> linha) {
+    if (RegraAparelho.updateImporta(linha, state.info?.aparelhos ?? const [])) _aoMudar('aparelhos');
   }
 
   void _iniciarTempoReal(SupabaseClient sb, String uid) {
     if (_canal != null && _canalUid == uid) return;
     _pararTempoReal();
-    final eventos = ref.read(eventosTempoRealProvider);
-
-    void aoMudar(String tabela) {
-      if (!eventos.isClosed) eventos.add(tabela);
-      _debounce?.cancel();
-      _debounce = Timer(const Duration(milliseconds: 700), verificar);
-    }
-
     final filtroUsuario = PostgresChangeFilter(
       type: PostgresChangeFilterType.eq,
       column: 'usuario_id',
@@ -337,7 +387,7 @@ class AcessoController extends Notifier<EstadoAcesso>
             unawaited(contaRemovida());
             return;
           }
-          aoMudar('perfis');
+          _aoMudar('perfis');
         },
       )
       ..onPostgresChanges(
@@ -345,14 +395,20 @@ class AcessoController extends Notifier<EstadoAcesso>
         schema: 'public',
         table: 'mensalidades',
         filter: filtroUsuario,
-        callback: (_) => aoMudar('mensalidades'),
+        callback: (_) => _aoMudar('mensalidades'),
       )
       ..onPostgresChanges(
         event: PostgresChangeEvent.all,
         schema: 'public',
         table: 'aparelhos',
         filter: filtroUsuario,
-        callback: (_) => aoMudar('aparelhos'),
+        callback: (p) {
+          if (p.eventType == PostgresChangeEvent.update) {
+            aoAtualizarAparelho(p.newRecord);
+          } else {
+            _aoMudar('aparelhos');
+          }
+        },
       )
       // DELETE não respeita filtro no tempo real e traz só a chave: confere se é
       // a linha deste aparelho (desconectado pelo cliente ou pelo admin).
@@ -372,19 +428,19 @@ class AcessoController extends Notifier<EstadoAcesso>
         schema: 'public',
         table: 'listas',
         filter: filtroUsuario,
-        callback: (_) => aoMudar('listas'),
+        callback: (_) => _aoMudar('listas'),
       )
       ..onPostgresChanges(
         event: PostgresChangeEvent.all,
         schema: 'public',
         table: 'avisos',
-        callback: (_) => aoMudar('avisos'),
+        callback: (_) => _aoMudar('avisos'),
       )
       ..onPostgresChanges(
         event: PostgresChangeEvent.all,
         schema: 'public',
         table: 'config_app',
-        callback: (_) => aoMudar('config_app'),
+        callback: (_) => _aoMudar('config_app'),
       )
       ..subscribe();
   }
@@ -468,9 +524,12 @@ class AcessoController extends Notifier<EstadoAcesso>
   }
 
   /// Este aparelho foi desconectado da conta: sai da conta aqui (sessão e cache
-  /// de acesso), como num logout normal. As listas do aparelho ficam.
+  /// de acesso), como num logout normal. A cópia da lista da conta sai; as listas
+  /// que existem só no aparelho ficam.
   Future<void> aparelhoRemovido() async {
     debugPrint('Aparelho: desconectado da conta; saindo');
+    final eventos = ref.read(eventosTempoRealProvider);
+    if (!eventos.isClosed) eventos.add(eventoAparelhoRemovido);
     await contaRemovida(limparDados: false);
   }
 
@@ -483,9 +542,13 @@ class AcessoController extends Notifier<EstadoAcesso>
 
   /// Hora estimada do servidor (decisão #13): `servidor_agora` da última
   /// verificação + o tempo decorrido desde então. Nunca só o relógio do aparelho.
-  DateTime horaServidorEstimada() {
+  DateTime horaServidorEstimada() => _horaServidorConhecida() ?? DateTime.now().toUtc();
+
+  DateTime? _horaServidorConhecida() {
+    final base = _horaServidor;
+    if (base != null) return base.add(_desdeHoraServidor.elapsed);
     final c = _lerCache();
-    if (c == null) return DateTime.now().toUtc();
+    if (c == null) return null;
     final decorrido = DateTime.now().toUtc().difference(c.verificadoEmLocal.toUtc());
     if (decorrido.isNegative) return c.info.servidorAgora;
     return c.info.servidorAgora.add(decorrido);
@@ -541,8 +604,30 @@ class AcessoController extends Notifier<EstadoAcesso>
     await verificar();
   }
 
+  /// "Assistindo agora" desligado enquanto ainda há sessão (APP-20). Sem
+  /// internet, sai do mesmo jeito: o painel descarta o sinal em 10 min.
+  Future<void> _desligarAssistindo() async {
+    try {
+      await () async {
+        await pararPresenca?.call();
+        final sb = _sb;
+        final uid = sb?.auth.currentUser?.id;
+        if (sb == null || uid == null) return;
+        final deviceId = await ref.read(deviceIdProvider.future);
+        await sb
+            .from('aparelhos')
+            .update({'assistindo_agora': false, 'ultimo_acesso': ?_horaServidorConhecida()?.toIso8601String()})
+            .eq('usuario_id', uid)
+            .eq('device_id', deviceId);
+      }().timeout(const Duration(seconds: 4));
+    } catch (e) {
+      debugPrint('Presença: não desligou ao sair (${e.runtimeType})');
+    }
+  }
+
   Future<void> sair() async {
     _pararTempoReal();
+    await _desligarAssistindo();
     await _esquecerRegistro();
     await ref.read(authRepositoryProvider).sair();
     await _limparCache();

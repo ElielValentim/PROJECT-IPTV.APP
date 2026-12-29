@@ -28,6 +28,13 @@ class RegrasAcesso {
     return DateTime.utc(br.year, br.month, br.day);
   }
 
+  /// "dd/mm, hh:mm" no fuso de Brasília (o mesmo das contas de vencimento).
+  static String dataHoraBr(DateTime instante) {
+    final br = instante.toUtc().subtract(const Duration(hours: 3));
+    String d2(int n) => n.toString().padLeft(2, '0');
+    return '${d2(br.day)}/${d2(br.month)}, ${d2(br.hour)}:${d2(br.minute)}';
+  }
+
   /// Avalia a resposta do servidor.
   ///
   /// [agoraServidor] permite recalcular a mensalidade no modo offline
@@ -76,7 +83,17 @@ class RegrasAcesso {
     var status = info.statusMensalidade;
     int? dias;
     var tolerancia = false;
-    if (info.vencimento != null) {
+    final teste = info.testeAte;
+    if (teste != null) {
+      // Teste grátis: sem tolerância e termina na hora exata, não no fim do dia.
+      final agora = (agoraServidor ?? info.servidorAgora).toUtc();
+      dias = dataBr(teste).difference(dataBr(agora)).inDays;
+      if (agoraServidor != null) {
+        status = !agora.isBefore(teste)
+            ? 'vencida'
+            : (teste.difference(agora) <= Duration(days: cfg.diasAvisoVencimento) ? 'vencendo' : 'em_dia');
+      }
+    } else if (info.vencimento != null) {
       final hoje = dataBr(agoraServidor ?? info.servidorAgora);
       final venc = DateTime.utc(
         info.vencimento!.year,

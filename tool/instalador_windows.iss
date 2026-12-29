@@ -2,8 +2,8 @@
 ; Uso: primeiro `flutter build windows --release --dart-define-from-file=env.json`,
 ; depois `ISCC tool\instalador_windows.iss`. Saída em dist\.
 ; Sem assinatura digital (o aviso do SmartScreen é esperado).
-; Versão: a mesma do pubspec.yaml (1.0.10+11). Para um instalador de teste
-; local (nunca enviado): ISCC /DVersao=1.0.11 /DBuild=12 /O<pasta> ...
+; Versão: a mesma do pubspec.yaml (1.0.15+16). Para um instalador de teste
+; local (nunca enviado): ISCC /DVersao=1.0.15 /DBuild=16 /O<pasta> ...
 ;
 ; Atualização automática (lib/data/atualizacao/instalador_windows.dart): o app
 ; baixa este instalador, confere tamanho e sha256, executa com
@@ -11,10 +11,10 @@
 ; instalador instala por cima, na mesma pasta, e reabre o app ([Run]).
 
 #ifndef Versao
-  #define Versao "1.0.10"
+  #define Versao "1.0.15"
 #endif
 #ifndef Build
-  #define Build "11"
+  #define Build "16"
 #endif
 #define Produto "VNEXUS TV"
 #define Exe "vnexus_tv.exe"

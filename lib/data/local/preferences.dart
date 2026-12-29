@@ -47,6 +47,7 @@ class AppSettings {
     this.previaComSom = false,
     this.reduzirAnimacoes = false,
     this.previaAutomatica = true,
+    this.teclasNaBusca = false,
   });
 
   /// Português (mpv `alang`).
@@ -73,6 +74,9 @@ class AppSettings {
   /// O canal em foco toca na prévia da TV ao vivo (depois de 0,8 s parado).
   final bool previaAutomatica;
 
+  /// Só no Windows: mostra as letras e os números na tela da busca.
+  final bool teclasNaBusca;
+
   AppSettings copyWith({
     CorDestaque? destaque,
     ModoBuffer? buffer,
@@ -86,6 +90,7 @@ class AppSettings {
     bool? previaComSom,
     bool? reduzirAnimacoes,
     bool? previaAutomatica,
+    bool? teclasNaBusca,
   }) => AppSettings(
     destaque: destaque ?? this.destaque,
     buffer: buffer ?? this.buffer,
@@ -99,6 +104,7 @@ class AppSettings {
     previaComSom: previaComSom ?? this.previaComSom,
     reduzirAnimacoes: reduzirAnimacoes ?? this.reduzirAnimacoes,
     previaAutomatica: previaAutomatica ?? this.previaAutomatica,
+    teclasNaBusca: teclasNaBusca ?? this.teclasNaBusca,
   );
 }
 
@@ -131,6 +137,7 @@ class SettingsController extends Notifier<AppSettings> {
       previaComSom: p.getBool('${_p}previaComSom') ?? false,
       reduzirAnimacoes: p.getBool('${_p}reduzirAnimacoes') ?? DeviceProfile.aparelhoFraco,
       previaAutomatica: p.getBool('${_p}previaAutomatica') ?? true,
+      teclasNaBusca: p.getBool('${_p}teclasNaBusca') ?? false,
     );
   }
 
@@ -151,6 +158,7 @@ class SettingsController extends Notifier<AppSettings> {
     if (novo.previaComSom != a.previaComSom) await p.setBool('${_p}previaComSom', novo.previaComSom);
     if (novo.reduzirAnimacoes != a.reduzirAnimacoes) await p.setBool('${_p}reduzirAnimacoes', novo.reduzirAnimacoes);
     if (novo.previaAutomatica != a.previaAutomatica) await p.setBool('${_p}previaAutomatica', novo.previaAutomatica);
+    if (novo.teclasNaBusca != a.teclasNaBusca) await p.setBool('${_p}teclasNaBusca', novo.teclasNaBusca);
   }
 
   /// "Restaurar padrões" das preferências de player gerais.

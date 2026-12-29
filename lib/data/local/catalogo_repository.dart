@@ -8,6 +8,7 @@ import '../../core/utils/texto.dart';
 import '../../features/player/logica_vod.dart';
 import '../iptv/modelos.dart';
 import 'database.dart';
+import 'nome_item.dart';
 
 /// Acesso ao catálogo local e aos dados pessoais (favoritos, progresso...).
 class CatalogoRepository {
@@ -23,9 +24,13 @@ class CatalogoRepository {
   // -------------------------------------------------------------------------
 
   /// Troca todo o catálogo da lista. [progresso] recebe de 0 a 1.
+  ///
+  /// Com [fonteMudou] (outro servidor ou outra lista no mesmo id), os itens
+  /// pessoais são guardados pelo nome antes da troca e achados na lista nova.
   Future<void> substituirCatalogo(
     String listaId,
     Catalogo c, {
+    bool fonteMudou = false,
     void Function(double fracao)? progresso,
   }) async {
     final total = (c.categorias.length +
@@ -41,7 +46,8 @@ class CatalogoRepository {
     }
 
     await db.transaction(() async {
-      for (final t in ['categorias', 'canais', 'filmes', 'series', 'episodios']) {
+      if (fonteMudou) await arquivarPessoais(listaId);
+      for (final t in _tabelasCatalogo) {
         await db.customStatement('DELETE FROM $t WHERE lista_id = ?', [listaId]);
       }
 
@@ -153,26 +159,247 @@ class CatalogoRepository {
           epgUrl: Value(c.epgUrl),
         ),
       );
+      await _religarPessoais(listaId, c);
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Troca de lista: favoritos, progresso, recentes e marcações (APP-10)
+  // -------------------------------------------------------------------------
+
+  static const _tabelasCatalogo = ['categorias', 'canais', 'filmes', 'series', 'episodios'];
+  static const _tabelasPessoais = ['progressos', 'favoritos', 'canais_recentes', 'marcacoes', 'referencias_itens'];
+
+  static String _prefixoArquivo(String listaId) => '$listaId#antiga-';
+
+  /// Guarda os itens pessoais da lista pelo nome e pelo ano e tira eles da
+  /// tela: o id 123 do servidor antigo é outro filme no novo.
+  Future<void> arquivarPessoais(String listaId) async {
+    await db.transaction(() async {
+      final canais = <String>{...await favoritos(listaId, 'canal'), ...await canaisRecentes(listaId, limite: 1000)};
+      final filmes = <String>{...await favoritos(listaId, 'filme')};
+      final series = <String>{...await favoritos(listaId, 'serie')};
+      // O progresso já traz o título: serve quando o catálogo não tem mais o item.
+      final titulos = <(String, String), String>{};
+      for (final p in await (db.select(db.progressos)..where((p) => p.listaId.equals(listaId))).get()) {
+        final id = p.chave.substring(p.chave.indexOf(':') + 1);
+        if (p.tipo == 'filme') {
+          filmes.add(id);
+          titulos[('filme', id)] = p.titulo;
+        } else if (p.tipo == 'episodio') {
+          final extra = _extra(p);
+          final serie = extra['serieId']?.toString();
+          if (serie == null) continue;
+          series.add(serie);
+          titulos[('serie', serie)] = extra['serieNome']?.toString() ?? p.titulo;
+        } else {
+          canais.add(id);
+          titulos[('canal', id)] = p.titulo;
+        }
+      }
+      for (final m in await (db.select(db.marcacoes)..where((m) => m.listaId.equals(listaId))).get()) {
+        if (m.chave.startsWith('serie:')) series.add(m.chave.substring(6));
+      }
+      if (canais.isEmpty && filmes.isEmpty && series.isEmpty) return;
+
+      final refs = <(String, String), (String, int?)>{
+        for (final e in titulos.entries) e.key: (e.value, null),
+        for (final c in await canaisPorIds(listaId, canais.toList())) ('canal', c.extId): (c.nome, null),
+        for (final f in await filmesPorIds(listaId, filmes.toList())) ('filme', f.extId): (f.nome, f.ano),
+        for (final s in await seriesPorIds(listaId, series.toList())) ('serie', s.extId): (s.nome, s.ano),
+      };
+      final destino = '${_prefixoArquivo(listaId)}${DateTime.now().microsecondsSinceEpoch}';
+      await db.batch((b) => b.insertAllOnConflictUpdate(db.referenciasItens, [
+        for (final e in refs.entries)
+          ReferenciasItensCompanion.insert(
+            listaId: destino,
+            tipo: e.key.$1,
+            extId: e.key.$2,
+            nome: e.value.$1,
+            ano: Value(e.value.$2),
+          ),
+      ]));
+      for (final t in ['progressos', 'favoritos', 'canais_recentes']) {
+        await db.customStatement('UPDATE OR REPLACE $t SET lista_id = ? WHERE lista_id = ?', [destino, listaId]);
+      }
+      // `filmes` (créditos dos filmes) é uma média da lista: continua nela.
+      await db.customStatement(
+        "UPDATE OR REPLACE marcacoes SET lista_id = ? WHERE lista_id = ? AND chave LIKE 'serie:%'",
+        [destino, listaId],
+      );
+    });
+  }
+
+  /// Procura no catálogo novo o que estava guardado. O que não for achado fica
+  /// guardado para a próxima lista; nada é apagado.
+  Future<void> _religarPessoais(String listaId, Catalogo c) async {
+    final prefixo = _prefixoArquivo(listaId);
+    final refs = await (db.select(db.referenciasItens)
+          ..where((r) => r.listaId.substr(1, prefixo.length).equals(prefixo))
+          ..orderBy([(r) => OrderingTerm.desc(r.listaId)]))
+        .get();
+    if (refs.isEmpty) return;
+    final capasFilme = <String, FilmeItem>{};
+    final capasSerie = <String, SerieItem>{};
+    final porArquivo = <String, List<ReferenciaRow>>{};
+    for (final r in refs) {
+      (porArquivo[r.listaId] ??= []).add(r);
+    }
+    for (final MapEntry(key: arquivo, value: itens) in porArquivo.entries) {
+      List<ItemProcurado> de(String tipo) => [
+        for (final r in itens)
+          if (r.tipo == tipo) ItemProcurado(extId: r.extId, nome: r.nome, ano: r.ano),
+      ];
+      final canais = casarPorNome(de('canal'), c.canais, id: (x) => x.id, nome: (x) => x.nome);
+      final filmes = casarPorNome(de('filme'), c.filmes, id: (x) => x.id, nome: (x) => x.nome, ano: (x) => x.ano);
+      final series = casarPorNome(de('serie'), c.series, id: (x) => x.id, nome: (x) => x.nome, ano: (x) => x.ano);
+      final novosFilmes = filmes.values.toSet();
+      final novasSeries = series.values.toSet();
+      capasFilme.addAll({for (final f in c.filmes) if (novosFilmes.contains(f.id)) f.id: f});
+      capasSerie.addAll({for (final s in c.series) if (novasSeries.contains(s.id)) s.id: s});
+
+      for (final (tipo, mapa) in [('canal', canais), ('filme', filmes), ('serie', series)]) {
+        for (final MapEntry(key: antigo, value: novo) in mapa.entries) {
+          await db.customStatement(
+            'INSERT OR IGNORE INTO favoritos (lista_id, tipo, ext_id, adicionado_em) '
+            'SELECT ?, tipo, ?, adicionado_em FROM favoritos WHERE lista_id = ? AND tipo = ? AND ext_id = ?',
+            [listaId, novo, arquivo, tipo, antigo],
+          );
+          await db.customStatement(
+            'DELETE FROM favoritos WHERE lista_id = ? AND tipo = ? AND ext_id = ?',
+            [arquivo, tipo, antigo],
+          );
+          await db.customStatement(
+            'DELETE FROM referencias_itens WHERE lista_id = ? AND tipo = ? AND ext_id = ?',
+            [arquivo, tipo, antigo],
+          );
+        }
+      }
+      for (final MapEntry(key: antigo, value: novo) in canais.entries) {
+        await db.customStatement(
+          'INSERT OR IGNORE INTO canais_recentes (lista_id, ext_id, assistido_em) '
+          'SELECT ?, ?, assistido_em FROM canais_recentes WHERE lista_id = ? AND ext_id = ?',
+          [listaId, novo, arquivo, antigo],
+        );
+        await db.customStatement('DELETE FROM canais_recentes WHERE lista_id = ? AND ext_id = ?', [arquivo, antigo]);
+      }
+      for (final MapEntry(key: antigo, value: novo) in series.entries) {
+        await db.customStatement(
+          'INSERT OR IGNORE INTO marcacoes (lista_id, chave, tipo, amostras, atualizado_em) '
+          'SELECT ?, ?, tipo, amostras, atualizado_em FROM marcacoes WHERE lista_id = ? AND chave = ?',
+          [listaId, 'serie:$novo', arquivo, 'serie:$antigo'],
+        );
+        await db.customStatement('DELETE FROM marcacoes WHERE lista_id = ? AND chave = ?', [arquivo, 'serie:$antigo']);
+      }
+      for (final p in await (db.select(db.progressos)..where((p) => p.listaId.equals(arquivo))).get()) {
+        final id = p.chave.substring(p.chave.indexOf(':') + 1);
+        final extra = _extra(p);
+        if (p.tipo == 'filme') {
+          final novo = filmes[id];
+          if (novo == null) continue;
+          final f = capasFilme[novo];
+          await _moverProgresso(p, listaId, 'filme:$novo', capa: f?.capa, extra: {'ext': f?.extensao, 'categoriaId': f?.categoriaId});
+        } else if (p.tipo == 'episodio') {
+          final novo = series[extra['serieId']?.toString()];
+          if (novo == null) continue;
+          final s = capasSerie[novo];
+          // O id do episódio só é conhecido ao abrir a série (Xtream): até lá,
+          // a chave leva a temporada e o número. Ver [religarEpisodios].
+          await _moverProgresso(
+            p,
+            listaId,
+            chaveEpisodioPendente(novo, extra['temporada'], extra['numero']),
+            capa: s?.capa,
+            extra: {...extra, 'serieId': novo, 'capaSerie': s?.capa, 'categoriaId': s?.categoriaId},
+          );
+        } else {
+          final novo = canais[id];
+          if (novo != null) await _moverProgresso(p, listaId, 'canal:$novo', capa: p.capa, extra: extra);
+        }
+      }
+      for (final serie in novasSeries) {
+        final eps = [for (final e in c.episodios) if (e.serieId == serie) e];
+        if (eps.isNotEmpty) await religarEpisodios(listaId, serie, eps);
+      }
+    }
+  }
+
+  /// `ep:~<série>:<temporada>:<número>`: episódio reconhecido, id ainda não.
+  static String chaveEpisodioPendente(String serieId, Object? temporada, Object? numero) =>
+      'ep:~$serieId:$temporada:$numero';
+
+  /// Troca as chaves pendentes da série pelo id de verdade, pela temporada e
+  /// pelo número. Chamado sempre que os episódios de uma série são lidos.
+  Future<void> religarEpisodios(String listaId, String serieId, List<EpisodioItem> episodios) async {
+    final prefixo = 'ep:~$serieId:';
+    final pendentes = await (db.select(db.progressos)
+          ..where((p) => p.listaId.equals(listaId) & p.chave.substr(1, prefixo.length).equals(prefixo)))
+        .get();
+    if (pendentes.isEmpty) return;
+    final porNumero = {for (final e in episodios.reversed) '${e.temporada}:${e.numero}': e};
+    for (final p in pendentes) {
+      final e = porNumero[p.chave.substring(prefixo.length)];
+      if (e != null) await _moverProgresso(p, listaId, 'ep:${e.id}', capa: e.capa ?? p.capa, extra: _extra(p));
+    }
+  }
+
+  /// Move um progresso para outra chave; se ela já existir, fica o mais recente.
+  Future<void> _moverProgresso(
+    ProgressoRow p,
+    String listaId,
+    String chave, {
+    String? capa,
+    required Map<String, Object?> extra,
+  }) async {
+    final atual = await progresso(listaId, chave);
+    if (atual == null || atual.atualizadoEm < p.atualizadoEm) {
+      await db.into(db.progressos).insertOnConflictUpdate(
+        p.copyWith(listaId: listaId, chave: chave, capa: Value(capa), extra: Value(jsonEncode(extra))),
+      );
+    }
+    await removerProgresso(p.listaId, p.chave);
+  }
+
+  static Map<String, dynamic> _extra(ProgressoRow p) {
+    try {
+      final j = jsonDecode(p.extra ?? '{}');
+      return j is Map<String, dynamic> ? j : const {};
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  /// A lista ganhou outro id com o mesmo conteúdo (lista do aparelho guardada na
+  /// conta): leva o catálogo e os itens pessoais junto.
+  Future<void> moverLista(String de, String para) async {
+    if (de == para) return;
+    await db.transaction(() async {
+      await apagarCatalogo(para);
+      for (final t in [..._tabelasCatalogo, 'programas_epg', 'sync_info', ..._tabelasPessoais]) {
+        await db.customStatement('UPDATE OR REPLACE $t SET lista_id = ? WHERE lista_id = ?', [para, de]);
+      }
+    });
+  }
+
+  /// Apaga só o catálogo e o guia; favoritos e progresso ficam.
+  Future<void> apagarCatalogo(String listaId) async {
+    await db.transaction(() async {
+      for (final t in [..._tabelasCatalogo, 'programas_epg', 'sync_info']) {
+        await db.customStatement('DELETE FROM $t WHERE lista_id = ?', [listaId]);
+      }
     });
   }
 
   /// Apaga tudo de uma lista (ao remover a lista).
   Future<void> apagarLista(String listaId) async {
     await db.transaction(() async {
-      for (final t in [
-        'categorias',
-        'canais',
-        'filmes',
-        'series',
-        'episodios',
-        'programas_epg',
-        'progressos',
-        'favoritos',
-        'canais_recentes',
-        'sync_info',
-        'marcacoes',
-      ]) {
-        await db.customStatement('DELETE FROM $t WHERE lista_id = ?', [listaId]);
+      await apagarCatalogo(listaId);
+      final prefixo = _prefixoArquivo(listaId);
+      for (final t in _tabelasPessoais) {
+        await db.customStatement(
+          'DELETE FROM $t WHERE lista_id = ? OR substr(lista_id, 1, ?) = ?',
+          [listaId, prefixo.length, prefixo],
+        );
       }
     });
   }
@@ -368,48 +595,29 @@ class CatalogoRepository {
   }
 
   // -------------------------------------------------------------------------
-  // Busca unificada (sem acentos/maiúsculas)
+  // Busca (a comparação é do `MotorBusca`)
   // -------------------------------------------------------------------------
 
-  Future<({List<CanalRow> canais, List<FilmeRow> filmes, List<SerieRow> series})> buscar(
-    String listaId,
-    String termo, {
-    int limite = 40,
-    Set<String> excluirCanais = const {},
-    Set<String> excluirFilmes = const {},
-    Set<String> excluirSeries = const {},
-    bool canais = true,
-    bool filmes = true,
-    bool series = true,
-  }) async {
-    final t = normalizar(termo);
-    if (t.isEmpty) return (canais: <CanalRow>[], filmes: <FilmeRow>[], series: <SerieRow>[]);
-    final padrao = '%${t.replaceAll('%', '')}%';
-    final rCanais = !canais ? <CanalRow>[] : await (db.select(db.canais)
-          ..where((c) =>
-              c.listaId.equals(listaId) &
-              c.nomeNorm.like(padrao) &
-              (excluirCanais.isEmpty ? const Constant(true) : c.categoriaId.isNotIn(excluirCanais)))
-          ..orderBy([(c) => OrderingTerm.asc(c.ordem)])
-          ..limit(limite))
-        .get();
-    final rFilmes = !filmes ? <FilmeRow>[] : await (db.select(db.filmes)
-          ..where((f) =>
-              f.listaId.equals(listaId) &
-              f.nomeNorm.like(padrao) &
-              (excluirFilmes.isEmpty ? const Constant(true) : f.categoriaId.isNotIn(excluirFilmes)))
-          ..orderBy([(f) => OrderingTerm.asc(f.ordem)])
-          ..limit(limite))
-        .get();
-    final rSeries = !series ? <SerieRow>[] : await (db.select(db.series)
-          ..where((s) =>
-              s.listaId.equals(listaId) &
-              s.nomeNorm.like(padrao) &
-              (excluirSeries.isEmpty ? const Constant(true) : s.categoriaId.isNotIn(excluirSeries)))
-          ..orderBy([(s) => OrderingTerm.asc(s.ordem)])
-          ..limit(limite))
-        .get();
-    return (canais: rCanais, filmes: rFilmes, series: rSeries);
+  /// Nomes da lista em pedaços de texto prontos para o índice da busca:
+  /// (0 canal, 1 filme, 2 série; `ordem␟id␟categoria␟nome␟ano␞…`). O SQLite já junta
+  /// tudo, então a thread da interface não monta um objeto por item.
+  Stream<(int, String)> nomesParaBusca(String listaId, {int porParte = 4000}) async* {
+    for (final (tipo, tabela, ano) in const [(0, 'canais', "''"), (1, 'filmes', "ifnull(ano, '')"), (2, 'series', "ifnull(ano, '')")]) {
+      var ultimo = 0;
+      while (true) {
+        // `+lista_id`: percorre pelo id, sem reordenar a tabela a cada pedaço.
+        final r = await db.customSelect(
+          'SELECT max(id) AS ultimo, '
+          'group_concat(ordem || char(31) || ext_id || char(31) || categoria_id || char(31) || nome || char(31) || ano, char(30)) AS texto '
+          'FROM (SELECT id, ordem, ext_id, categoria_id, nome, $ano AS ano FROM $tabela WHERE +lista_id = ? AND id > ? ORDER BY id LIMIT ?)',
+          variables: [Variable.withString(listaId), Variable.withInt(ultimo), Variable.withInt(porParte)],
+        ).getSingle();
+        final id = r.read<int?>('ultimo');
+        if (id == null) break;
+        ultimo = id;
+        yield (tipo, r.read<String?>('texto') ?? '');
+      }
+    }
   }
 
   // -------------------------------------------------------------------------

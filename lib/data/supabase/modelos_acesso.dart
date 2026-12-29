@@ -154,6 +154,7 @@ class InfoAcesso {
     this.vencimento,
     this.toleranciaDias = 0,
     this.statusMensalidade = 'vencida',
+    this.testeAte,
     this.telasPermitidas = 1,
     this.aparelhosAtivos = 0,
     this.aparelhoRegistrado = false,
@@ -183,6 +184,9 @@ class InfoAcesso {
 
   /// em_dia | vencendo | vencida
   final String statusMensalidade;
+
+  /// Fim exato do teste grátis, em UTC (`teste_ate`). Nulo = mensalidade comum.
+  final DateTime? testeAte;
   final int telasPermitidas;
   final int aparelhosAtivos;
   final bool aparelhoRegistrado;
@@ -213,6 +217,7 @@ class InfoAcesso {
       vencimento: _data(m['vencimento']),
       toleranciaDias: _int(m['tolerancia_dias']),
       statusMensalidade: _str(m['status_mensalidade']) ?? 'vencida',
+      testeAte: _data(m['teste_ate'])?.toUtc(),
       telasPermitidas: _int(m['telas_permitidas'], 1),
       aparelhosAtivos: _int(m['aparelhos_ativos']),
       aparelhoRegistrado: _bool(m['aparelho_registrado']),
@@ -247,6 +252,7 @@ class InfoAcesso {
               '${vencimento!.day.toString().padLeft(2, '0')}',
     'tolerancia_dias': toleranciaDias,
     'status_mensalidade': statusMensalidade,
+    'teste_ate': testeAte?.toUtc().toIso8601String(),
     'telas_permitidas': telasPermitidas,
     'aparelhos_ativos': aparelhosAtivos,
     'aparelho_registrado': aparelhoRegistrado,

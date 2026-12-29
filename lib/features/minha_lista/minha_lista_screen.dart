@@ -193,7 +193,7 @@ class MinhaListaView extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.only(bottom: 30),
       children: [
-        VnHeader(titulo: 'Minha lista', tv: tv, onBuscar: onBuscar, onPerfil: onPerfil),
+        VnHeader(titulo: 'Minha lista', tv: tv, onBuscar: tv ? null : onBuscar, onPerfil: onPerfil),
         VnChipBar(
           lateral: lateral,
           children: [

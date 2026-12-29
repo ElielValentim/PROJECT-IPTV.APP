@@ -9,7 +9,7 @@ import 'vn_base.dart';
 
 /// `header()` do protótipo.
 /// Celular: título (ou logo) + ações extras + busca + avatar.
-/// TV: título + extra + relógio.
+/// TV: título + extra + lupa da aba (se houver) + relógio.
 class VnHeader extends StatelessWidget {
   const VnHeader({
     super.key,
@@ -42,6 +42,7 @@ class VnHeader extends StatelessWidget {
             if (titulo != null) Text(titulo!, style: VnTipo.tituloTelaTv()),
             if (extraTv != null) ...[const SizedBox(width: 14), extraTv!],
             const Spacer(),
+            if (onBuscar != null) ...[_LupaTv(onTap: onBuscar!), const SizedBox(width: 18)],
             const VnRelogio(),
           ],
         ),
@@ -67,6 +68,37 @@ class VnHeader extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Nome do foco da lupa: o app nunca começa por ela quando há outro item na tela.
+const rotuloLupa = 'lupa da aba';
+
+/// Foco da lupa. É reconhecido pelo tipo: o `debugLabel` só existe em debug e vem
+/// vazio no app instalado.
+class NoLupa extends FocusNode {
+  NoLupa() : super(debugLabel: rotuloLupa);
+}
+
+/// Lupa da aba na TV e no Windows (APP-18, fora do protótipo).
+class _LupaTv extends StatefulWidget {
+  const _LupaTv({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  State<_LupaTv> createState() => _LupaTvState();
+}
+
+class _LupaTvState extends State<_LupaTv> {
+  final _no = NoLupa();
+
+  @override
+  void dispose() {
+    _no.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => VnIconButton(icone: Icons.search_rounded, onTap: widget.onTap, dica: 'Buscar', tamanho: 38, focusNode: _no); // cabe na altura do relógio: a tela não desce
 }
 
 /// `.clock` — hora em Unbounded e data embaixo.
@@ -260,6 +292,7 @@ class _BotaoRail extends StatefulWidget {
 
 class _BotaoRailState extends State<_BotaoRail> {
   bool _foco = false;
+  bool _sobre = false; // só no Windows
 
   @override
   Widget build(BuildContext context) {
@@ -283,7 +316,7 @@ class _BotaoRailState extends State<_BotaoRail> {
             color: widget.ativo ? acc.withValues(alpha: .22) : Colors.transparent,
           ),
           child: Center(
-            child: widget.filho ?? Icon(widget.item.icone, size: 22, color: widget.ativo || _foco ? Colors.white : VnCor.railInativo),
+            child: widget.filho ?? Icon(widget.item.icone, size: 22, color: widget.ativo || _foco || _sobre ? Colors.white : VnCor.railInativo),
           ),
         ),
       ],
@@ -295,6 +328,7 @@ class _BotaoRailState extends State<_BotaoRail> {
           raio: VnRaio.railBotao,
           onTap: widget.onTap,
           onFocusChange: (f) => setState(() => _foco = f),
+          onSobre: (s) => setState(() => _sobre = s),
           child: botao,
         ),
         // .tip
@@ -303,7 +337,7 @@ class _BotaoRailState extends State<_BotaoRail> {
           top: 12,
           child: IgnorePointer(
             child: AnimatedOpacity(
-              opacity: _foco ? 1 : 0,
+              opacity: _foco || _sobre ? 1 : 0,
               duration: VnAnim.dicaMenu, // `.rail .tip{transition:.15s}`
               curve: Curves.ease,
               child: Container(

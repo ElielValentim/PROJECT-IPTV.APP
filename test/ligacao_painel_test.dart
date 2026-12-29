@@ -156,13 +156,13 @@ void main() {
   });
 
   group('Lista atualizada pelo painel (atualizado_em)', () {
-    ListaConfig lista(String? quando) => ListaConfig.doSupabase({
+    ListaConfig lista(String? quando) => ListaConfig.daConta({
       'id': '1',
+      'nome': 'Teste',
       'tipo': 'xtream',
-      'url_servidor': 'http://exemplo.invalid',
-      'login': 'u',
-      'senha': 's',
+      'origem': 'admin',
       'atualizado_em': quando,
+      'dados': {'servidor': 'http://exemplo.invalid', 'usuario': 'u', 'senha': 's'},
     })!;
 
     test('muda só quando as duas datas existem e são diferentes', () {

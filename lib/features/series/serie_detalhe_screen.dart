@@ -54,6 +54,8 @@ final dadosSerieProvider = FutureProvider.autoDispose.family<DadosSerie?, String
       ],
     );
   }
+  // Lista trocada: o progresso guardado pela temporada e pelo número acha o episódio.
+  await repo.religarEpisodios(lista.id, id, det.episodios);
   final progressos = await repo.progressosPorChaves(lista.id, [for (final e in det.episodios) 'ep:${e.id}']);
   return DadosSerie(s, det, progressos, await repo.ehFavorito(lista.id, 'serie', id));
 });

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../device/device_profile.dart';
+import 'entrada_windows.dart';
 import 'tv_keys.dart';
 
 /// Campo de texto que funciona bem no controle remoto.
@@ -134,7 +135,8 @@ class _TvTextFieldState extends ConsumerState<TvTextField> {
         if (isTv) _sairDaEdicao();
         widget.onSubmitted?.call(v);
       },
-      onTapOutside: isTv ? null : (_) => _interno.unfocus(),
+      // Windows: clicar fora sai da edição, mas o foco fica no campo (as setas continuam).
+      onTapOutside: isTv ? (entradaWindows ? (_) => _sairDaEdicao() : null) : (_) => _interno.unfocus(),
       decoration: InputDecoration(
         labelText: widget.rotuloAcima ? null : widget.rotulo,
         hintText: widget.dica,
@@ -194,6 +196,8 @@ class _TvTextFieldState extends ConsumerState<TvTextField> {
         }
       },
       onKeyEvent: (node, e) {
+        // Windows, já digitando: o Enter é do campo (confirma), não abre a edição de novo.
+        if (entradaWindows && _interno.hasFocus) return KeyEventResult.ignored;
         if (e is KeyDownEvent && TvKeys.isOk(e.logicalKey)) {
           _editar();
           return KeyEventResult.handled;

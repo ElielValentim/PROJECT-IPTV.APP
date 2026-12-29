@@ -205,7 +205,7 @@ class _VodScreenState extends ConsumerState<VodScreen> {
         onAbrir: (i) => _ehFilme ? vnAbrirFilme(context, i.id) : vnAbrirSerie(context, i.id),
         onDestaque: (d) => vnAbrirDestaque(context, d),
         onFavoritar: _favoritar,
-        onBuscar: () => context.go((_ehFilme ? EscopoBusca.filmes : EscopoBusca.series).rota),
+        onBuscar: () => abrirBuscaDaAba(context, _ehFilme ? EscopoBusca.filmes : EscopoBusca.series, tv: tv),
         onPerfil: () => context.go(Rotas.config),
       ),
     );

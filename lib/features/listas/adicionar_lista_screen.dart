@@ -10,6 +10,7 @@ import '../../core/errors.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/tv/tv_text_field.dart';
+import '../../core/tv/vizinhos_foco.dart';
 import '../../core/versao.dart';
 import '../../core/widgets/comuns.dart';
 import '../../core/widgets/vn/vn.dart';
@@ -235,11 +236,7 @@ class _AdicionarListaScreenState extends ConsumerState<AdicionarListaScreen>
       await ref.read(sincronizadorProvider).testarConexao(cfg);
       final ctrl = ref.read(listasProvider.notifier);
       if (_editando) {
-        await ctrl.editar(cfg);
-        final mudou = !widget.editar!.mesmaFonte(cfg);
-        if (mudou) {
-          ref.read(syncProvider.notifier).sincronizar(cfg, forcar: true);
-        }
+        await ctrl.editar(cfg); // baixa de novo sozinho se o conteúdo mudou
         if (mounted) context.pop();
         return;
       }
@@ -266,11 +263,28 @@ class _AdicionarListaScreenState extends ConsumerState<AdicionarListaScreen>
     }
   }
 
+  bool get _temDetalhes =>
+      (_erro != null || _ok != null) && _testada != null && _testada!.tipo != TipoLista.arquivo;
+
+  /// Windows (APP-04): do último campo, ↓ leva ao botão principal, e → no
+  /// segundo botão não volta para o formulário. No Android nada muda.
+  Map<String, Map<TraversalDirection, String?>> get _vizinhos {
+    final acima = _temDetalhes ? 'detalhes' : 'ultimo';
+    return {
+      'ultimo': {TraversalDirection.down: _temDetalhes ? 'detalhes' : 'conectar'},
+      'detalhes': {TraversalDirection.up: 'ultimo', TraversalDirection.down: 'conectar', TraversalDirection.right: null},
+      'conectar': {TraversalDirection.up: acima, TraversalDirection.right: 'testar', TraversalDirection.left: null},
+      'testar': {TraversalDirection.up: acima, TraversalDirection.left: 'conectar', TraversalDirection.right: null},
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final isTv = ref.watch(isTvProvider);
     final temLista = ref.watch(listasProvider.select((s) => s.listas.isNotEmpty));
     final podeVoltar = context.canPop() || temLista;
+    final erroConta = ref.watch(listasProvider.select((s) => s.erroConta));
+    final comLogin = ref.watch(uidContaProvider)() != null;
 
     final formulario = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -298,6 +312,29 @@ class _AdicionarListaScreenState extends ConsumerState<AdicionarListaScreen>
           ],
         ),
         const SizedBox(height: 18),
+        // Fora do protótipo (APP-10): lista guardada na conta.
+        if (!_editando && erroConta != null) ...[
+          _Aviso(texto: 'Não foi possível ver se a sua conta já tem uma lista. $erroConta', erro: true),
+          const SizedBox(height: 10),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: VnBotao(
+              texto: 'Tentar de novo',
+              icone: Icons.refresh_rounded,
+              onTap: () => ref.read(listasProvider.notifier).recarregarConta(),
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
+        if (comLogin && _abas.index != 3 && !(_editando && !widget.editar!.naConta)) ...[
+          Text(
+            _abas.index == 2
+                ? 'A lista de arquivo fica só neste aparelho.'
+                : 'Esta lista fica guardada na sua conta e aparece em todos os seus aparelhos.',
+            style: VnTipo.sora(12, cor: VnCor.mu, altura: 1.6),
+          ),
+          const SizedBox(height: 14),
+        ],
         TvTextField(controller: _nome, rotulo: 'Nome da lista', dica: 'Lista Principal', rotuloAcima: true),
         const SizedBox(height: 14),
         AnimatedSize(
@@ -316,14 +353,14 @@ class _AdicionarListaScreenState extends ConsumerState<AdicionarListaScreen>
           const SizedBox(height: 14),
           _Aviso(texto: _ok!, erro: false),
         ],
-        if ((_erro != null || _ok != null) && _testada != null && _testada!.tipo != TipoLista.arquivo)
+        if (_temDetalhes)
           Align(
             alignment: Alignment.centerLeft,
-            child: TextButton.icon(
+            child: VizinhosFoco.marca('detalhes', TextButton.icon(
               onPressed: () => DiagnosticoScreen.abrir(context, _testada!),
               icon: const Icon(Icons.troubleshoot_rounded, size: 18),
               label: const Text('Ver detalhes'),
-            ),
+            )),
           ),
         const SizedBox(height: 20),
         if (_abas.index != 3)
@@ -336,13 +373,13 @@ class _AdicionarListaScreenState extends ConsumerState<AdicionarListaScreen>
                       padding: EdgeInsets.symmetric(horizontal: 30, vertical: 12),
                       child: VnGiro(tamanho: 22, espessura: 2.5),
                     )
-                  : VnBotao(
+                  : VizinhosFoco.marca('conectar', VnBotao(
                       texto: _editando ? 'Salvar alterações' : 'Conectar lista',
                       primario: true,
                       sufixo: Icons.chevron_right_rounded,
                       onTap: _salvar,
-                    ),
-              VnBotao(texto: 'Testar conexão', icone: Icons.network_check_rounded, onTap: _ocupado ? () {} : _testar),
+                    )),
+              VizinhosFoco.marca('testar', VnBotao(texto: 'Testar conexão', icone: Icons.network_check_rounded, onTap: _ocupado ? () {} : _testar)),
             ],
           ),
         const SizedBox(height: 22),
@@ -407,7 +444,7 @@ class _AdicionarListaScreenState extends ConsumerState<AdicionarListaScreen>
                       style: VnTipo.sora(14, cor: const Color(0xFFC6C0DC), altura: 1.6),
                     ),
                     const SizedBox(height: 22),
-                    formulario,
+                    VizinhosFoco(vizinhos: _vizinhos, child: formulario),
                   ],
                 ),
               ),
@@ -442,13 +479,13 @@ class _AdicionarListaScreenState extends ConsumerState<AdicionarListaScreen>
               ],
             ),
             const SizedBox(height: 14),
-            TvTextField(
+            VizinhosFoco.marca('ultimo', TvTextField(
               controller: _epg,
               rotulo: 'URL do guia (EPG) — opcional',
               rotuloAcima: true,
               teclado: TextInputType.url,
               acao: TextInputAction.done,
-            ),
+            )),
           ],
         );
       case 1:
@@ -464,13 +501,13 @@ class _AdicionarListaScreenState extends ConsumerState<AdicionarListaScreen>
               teclado: TextInputType.url,
             ),
             const SizedBox(height: 14),
-            TvTextField(
+            VizinhosFoco.marca('ultimo', TvTextField(
               controller: _epg,
               rotulo: 'URL do guia (EPG) — opcional',
               rotuloAcima: true,
               teclado: TextInputType.url,
               acao: TextInputAction.done,
-            ),
+            )),
           ],
         );
       case 2:
@@ -495,13 +532,13 @@ class _AdicionarListaScreenState extends ConsumerState<AdicionarListaScreen>
               acao: TextInputAction.newline,
             ),
             const SizedBox(height: 14),
-            TvTextField(
+            VizinhosFoco.marca('ultimo', TvTextField(
               controller: _epg,
               rotulo: 'URL do guia (EPG) — opcional',
               rotuloAcima: true,
               teclado: TextInputType.url,
               acao: TextInputAction.done,
-            ),
+            )),
           ],
         );
       default:

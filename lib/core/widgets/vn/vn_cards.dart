@@ -283,6 +283,7 @@ class VnLinhaCanal extends StatelessWidget {
     this.autofocus = false,
     this.onFocado,
     this.onLongPress,
+    this.focoNoClique = true,
   });
 
   final String nome;
@@ -302,12 +303,16 @@ class VnLinhaCanal extends StatelessWidget {
   final VoidCallback? onFocado;
   final VoidCallback? onLongPress;
 
+  /// Ver [VnFoco.focoNoClique].
+  final bool focoNoClique;
+
   @override
   Widget build(BuildContext context) {
     final acc = vnAcc(context);
     return VnFoco(
       raio: VnRaio.linhaCanal,
       autofocus: autofocus,
+      focoNoClique: focoNoClique,
       onTap: onTap,
       onLongPress: onLongPress,
       onFocusChange: (f) {

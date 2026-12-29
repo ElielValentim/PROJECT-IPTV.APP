@@ -87,6 +87,8 @@ class FalhasController {
     required int tentativas,
     required String textoPlayer,
     required bool travou,
+    int? travamentos,
+    int? tempoParadoMs,
     String? codecVideo,
     String? codecAudio,
   }) {
@@ -97,6 +99,8 @@ class FalhasController {
       tentativas: tentativas,
       textoPlayer: textoPlayer,
       travou: travou,
+      travamentos: travamentos,
+      tempoParadoMs: tempoParadoMs,
       codecVideo: codecVideo,
       codecAudio: codecAudio,
     ));
@@ -109,6 +113,8 @@ class FalhasController {
     required int tentativas,
     required String textoPlayer,
     required bool travou,
+    int? travamentos,
+    int? tempoParadoMs,
     String? codecVideo,
     String? codecAudio,
   }) async {
@@ -150,6 +156,9 @@ class FalhasController {
         modeloAparelho: '${perfil.marca} ${perfil.modelo}'.trim(),
         versaoAndroid: await _android(),
         deviceId: await _ref.read(deviceIdProvider.future),
+        causaProvavel: causaProvavel(c),
+        travamentos: travamentos,
+        tempoParadoMs: tempoParadoMs,
       );
       await fila.adicionar(r);
       debugPrint('Falha de reprodução registrada: ${c.categoria.name}/${c.codigo} (${r.tipoConteudo} ${r.conteudoId})');

@@ -11,6 +11,7 @@ import '../data/supabase/modelos_acesso.dart';
 import '../features/acesso/telas_acesso.dart';
 import '../features/ao_vivo/ao_vivo_screen.dart';
 import '../features/auth/cadastro_screen.dart';
+import '../features/auth/esqueci_senha_screen.dart';
 import '../features/auth/login_screen.dart';
 import '../features/busca/busca_screen.dart';
 import '../features/busca/escopo_busca.dart';
@@ -68,7 +69,7 @@ final routerProvider = Provider<GoRouter>((ref) {
     final destino = rotaDaDecisao(acesso.decisao);
 
     if (destino != null) {
-      if (acesso.decisao == DecisaoAcesso.semSessao && (local == Rotas.login || local == Rotas.cadastro)) {
+      if (acesso.decisao == DecisaoAcesso.semSessao && (local == Rotas.login || local == Rotas.cadastro || local == Rotas.esqueciSenha)) {
         return null;
       }
       return local == destino ? null : destino;
@@ -81,6 +82,8 @@ final routerProvider = Provider<GoRouter>((ref) {
     final listas = ref.read(listasProvider);
     if (!listas.carregado) return local == Rotas.splash ? null : Rotas.splash;
     if (listas.ativa == null) {
+      // A conta pode ter uma lista: espera a resposta antes de pedir uma.
+      if (!listas.contaLida) return local == Rotas.splash ? null : Rotas.splash;
       return local == Rotas.conectarLista ? null : Rotas.conectarLista;
     }
     final pronto = ref.read(catalogoProntoProvider);
@@ -102,6 +105,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: Rotas.splash, builder: (_, _) => const SplashScreen()),
       GoRoute(path: Rotas.login, pageBuilder: (_, s) => paginaSemTransicao(const LoginScreen(), s)),
       GoRoute(path: Rotas.cadastro, pageBuilder: (_, s) => paginaSemTransicao(const CadastroScreen(), s)),
+      GoRoute(
+        path: Rotas.esqueciSenha,
+        pageBuilder: (_, s) => paginaSemTransicao(EsqueciSenhaScreen(usuario: s.extra is String ? s.extra! as String : ''), s),
+      ),
       GoRoute(path: Rotas.aguardando, pageBuilder: (_, s) => paginaSemTransicao(const AguardandoScreen(), s)),
       GoRoute(path: Rotas.bloqueado, pageBuilder: (_, s) => paginaSemTransicao(const BloqueadoScreen(), s)),
       GoRoute(path: Rotas.vencido, pageBuilder: (_, s) => paginaSemTransicao(const VencidoScreen(), s)),

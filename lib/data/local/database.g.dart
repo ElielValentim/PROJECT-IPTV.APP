@@ -5876,6 +5876,359 @@ class MarcacoesCompanion extends UpdateCompanion<MarcacaoRow> {
   }
 }
 
+class $ReferenciasItensTable extends ReferenciasItens
+    with TableInfo<$ReferenciasItensTable, ReferenciaRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ReferenciasItensTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _listaIdMeta = const VerificationMeta(
+    'listaId',
+  );
+  @override
+  late final GeneratedColumn<String> listaId = GeneratedColumn<String>(
+    'lista_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _tipoMeta = const VerificationMeta('tipo');
+  @override
+  late final GeneratedColumn<String> tipo = GeneratedColumn<String>(
+    'tipo',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _extIdMeta = const VerificationMeta('extId');
+  @override
+  late final GeneratedColumn<String> extId = GeneratedColumn<String>(
+    'ext_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nomeMeta = const VerificationMeta('nome');
+  @override
+  late final GeneratedColumn<String> nome = GeneratedColumn<String>(
+    'nome',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _anoMeta = const VerificationMeta('ano');
+  @override
+  late final GeneratedColumn<int> ano = GeneratedColumn<int>(
+    'ano',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [listaId, tipo, extId, nome, ano];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'referencias_itens';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ReferenciaRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('lista_id')) {
+      context.handle(
+        _listaIdMeta,
+        listaId.isAcceptableOrUnknown(data['lista_id']!, _listaIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_listaIdMeta);
+    }
+    if (data.containsKey('tipo')) {
+      context.handle(
+        _tipoMeta,
+        tipo.isAcceptableOrUnknown(data['tipo']!, _tipoMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_tipoMeta);
+    }
+    if (data.containsKey('ext_id')) {
+      context.handle(
+        _extIdMeta,
+        extId.isAcceptableOrUnknown(data['ext_id']!, _extIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_extIdMeta);
+    }
+    if (data.containsKey('nome')) {
+      context.handle(
+        _nomeMeta,
+        nome.isAcceptableOrUnknown(data['nome']!, _nomeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nomeMeta);
+    }
+    if (data.containsKey('ano')) {
+      context.handle(
+        _anoMeta,
+        ano.isAcceptableOrUnknown(data['ano']!, _anoMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {listaId, tipo, extId};
+  @override
+  ReferenciaRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ReferenciaRow(
+      listaId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}lista_id'],
+      )!,
+      tipo: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}tipo'],
+      )!,
+      extId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}ext_id'],
+      )!,
+      nome: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}nome'],
+      )!,
+      ano: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}ano'],
+      ),
+    );
+  }
+
+  @override
+  $ReferenciasItensTable createAlias(String alias) {
+    return $ReferenciasItensTable(attachedDatabase, alias);
+  }
+}
+
+class ReferenciaRow extends DataClass implements Insertable<ReferenciaRow> {
+  /// `<listaId>#antiga-<momento>`
+  final String listaId;
+  final String tipo;
+  final String extId;
+  final String nome;
+  final int? ano;
+  const ReferenciaRow({
+    required this.listaId,
+    required this.tipo,
+    required this.extId,
+    required this.nome,
+    this.ano,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['lista_id'] = Variable<String>(listaId);
+    map['tipo'] = Variable<String>(tipo);
+    map['ext_id'] = Variable<String>(extId);
+    map['nome'] = Variable<String>(nome);
+    if (!nullToAbsent || ano != null) {
+      map['ano'] = Variable<int>(ano);
+    }
+    return map;
+  }
+
+  ReferenciasItensCompanion toCompanion(bool nullToAbsent) {
+    return ReferenciasItensCompanion(
+      listaId: Value(listaId),
+      tipo: Value(tipo),
+      extId: Value(extId),
+      nome: Value(nome),
+      ano: ano == null && nullToAbsent ? const Value.absent() : Value(ano),
+    );
+  }
+
+  factory ReferenciaRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ReferenciaRow(
+      listaId: serializer.fromJson<String>(json['listaId']),
+      tipo: serializer.fromJson<String>(json['tipo']),
+      extId: serializer.fromJson<String>(json['extId']),
+      nome: serializer.fromJson<String>(json['nome']),
+      ano: serializer.fromJson<int?>(json['ano']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'listaId': serializer.toJson<String>(listaId),
+      'tipo': serializer.toJson<String>(tipo),
+      'extId': serializer.toJson<String>(extId),
+      'nome': serializer.toJson<String>(nome),
+      'ano': serializer.toJson<int?>(ano),
+    };
+  }
+
+  ReferenciaRow copyWith({
+    String? listaId,
+    String? tipo,
+    String? extId,
+    String? nome,
+    Value<int?> ano = const Value.absent(),
+  }) => ReferenciaRow(
+    listaId: listaId ?? this.listaId,
+    tipo: tipo ?? this.tipo,
+    extId: extId ?? this.extId,
+    nome: nome ?? this.nome,
+    ano: ano.present ? ano.value : this.ano,
+  );
+  ReferenciaRow copyWithCompanion(ReferenciasItensCompanion data) {
+    return ReferenciaRow(
+      listaId: data.listaId.present ? data.listaId.value : this.listaId,
+      tipo: data.tipo.present ? data.tipo.value : this.tipo,
+      extId: data.extId.present ? data.extId.value : this.extId,
+      nome: data.nome.present ? data.nome.value : this.nome,
+      ano: data.ano.present ? data.ano.value : this.ano,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ReferenciaRow(')
+          ..write('listaId: $listaId, ')
+          ..write('tipo: $tipo, ')
+          ..write('extId: $extId, ')
+          ..write('nome: $nome, ')
+          ..write('ano: $ano')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(listaId, tipo, extId, nome, ano);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ReferenciaRow &&
+          other.listaId == this.listaId &&
+          other.tipo == this.tipo &&
+          other.extId == this.extId &&
+          other.nome == this.nome &&
+          other.ano == this.ano);
+}
+
+class ReferenciasItensCompanion extends UpdateCompanion<ReferenciaRow> {
+  final Value<String> listaId;
+  final Value<String> tipo;
+  final Value<String> extId;
+  final Value<String> nome;
+  final Value<int?> ano;
+  final Value<int> rowid;
+  const ReferenciasItensCompanion({
+    this.listaId = const Value.absent(),
+    this.tipo = const Value.absent(),
+    this.extId = const Value.absent(),
+    this.nome = const Value.absent(),
+    this.ano = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ReferenciasItensCompanion.insert({
+    required String listaId,
+    required String tipo,
+    required String extId,
+    required String nome,
+    this.ano = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : listaId = Value(listaId),
+       tipo = Value(tipo),
+       extId = Value(extId),
+       nome = Value(nome);
+  static Insertable<ReferenciaRow> custom({
+    Expression<String>? listaId,
+    Expression<String>? tipo,
+    Expression<String>? extId,
+    Expression<String>? nome,
+    Expression<int>? ano,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (listaId != null) 'lista_id': listaId,
+      if (tipo != null) 'tipo': tipo,
+      if (extId != null) 'ext_id': extId,
+      if (nome != null) 'nome': nome,
+      if (ano != null) 'ano': ano,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ReferenciasItensCompanion copyWith({
+    Value<String>? listaId,
+    Value<String>? tipo,
+    Value<String>? extId,
+    Value<String>? nome,
+    Value<int?>? ano,
+    Value<int>? rowid,
+  }) {
+    return ReferenciasItensCompanion(
+      listaId: listaId ?? this.listaId,
+      tipo: tipo ?? this.tipo,
+      extId: extId ?? this.extId,
+      nome: nome ?? this.nome,
+      ano: ano ?? this.ano,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (listaId.present) {
+      map['lista_id'] = Variable<String>(listaId.value);
+    }
+    if (tipo.present) {
+      map['tipo'] = Variable<String>(tipo.value);
+    }
+    if (extId.present) {
+      map['ext_id'] = Variable<String>(extId.value);
+    }
+    if (nome.present) {
+      map['nome'] = Variable<String>(nome.value);
+    }
+    if (ano.present) {
+      map['ano'] = Variable<int>(ano.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ReferenciasItensCompanion(')
+          ..write('listaId: $listaId, ')
+          ..write('tipo: $tipo, ')
+          ..write('extId: $extId, ')
+          ..write('nome: $nome, ')
+          ..write('ano: $ano, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -5890,6 +6243,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $CanaisRecentesTable canaisRecentes = $CanaisRecentesTable(this);
   late final $SyncInfoTable syncInfo = $SyncInfoTable(this);
   late final $MarcacoesTable marcacoes = $MarcacoesTable(this);
+  late final $ReferenciasItensTable referenciasItens = $ReferenciasItensTable(
+    this,
+  );
   late final Index idxCategoriasListaTipo = Index(
     'idx_categorias_lista_tipo',
     'CREATE INDEX idx_categorias_lista_tipo ON categorias (lista_id, tipo)',
@@ -5974,6 +6330,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     canaisRecentes,
     syncInfo,
     marcacoes,
+    referenciasItens,
     idxCategoriasListaTipo,
     idxCanaisCategoria,
     idxCanaisNome,
@@ -8928,6 +9285,212 @@ typedef $$MarcacoesTableProcessedTableManager =
       MarcacaoRow,
       PrefetchHooks Function()
     >;
+typedef $$ReferenciasItensTableCreateCompanionBuilder =
+    ReferenciasItensCompanion Function({
+      required String listaId,
+      required String tipo,
+      required String extId,
+      required String nome,
+      Value<int?> ano,
+      Value<int> rowid,
+    });
+typedef $$ReferenciasItensTableUpdateCompanionBuilder =
+    ReferenciasItensCompanion Function({
+      Value<String> listaId,
+      Value<String> tipo,
+      Value<String> extId,
+      Value<String> nome,
+      Value<int?> ano,
+      Value<int> rowid,
+    });
+
+class $$ReferenciasItensTableFilterComposer
+    extends Composer<_$AppDatabase, $ReferenciasItensTable> {
+  $$ReferenciasItensTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get listaId => $composableBuilder(
+    column: $table.listaId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get tipo => $composableBuilder(
+    column: $table.tipo,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get extId => $composableBuilder(
+    column: $table.extId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get nome => $composableBuilder(
+    column: $table.nome,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get ano => $composableBuilder(
+    column: $table.ano,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$ReferenciasItensTableOrderingComposer
+    extends Composer<_$AppDatabase, $ReferenciasItensTable> {
+  $$ReferenciasItensTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get listaId => $composableBuilder(
+    column: $table.listaId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get tipo => $composableBuilder(
+    column: $table.tipo,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get extId => $composableBuilder(
+    column: $table.extId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get nome => $composableBuilder(
+    column: $table.nome,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get ano => $composableBuilder(
+    column: $table.ano,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$ReferenciasItensTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ReferenciasItensTable> {
+  $$ReferenciasItensTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get listaId =>
+      $composableBuilder(column: $table.listaId, builder: (column) => column);
+
+  GeneratedColumn<String> get tipo =>
+      $composableBuilder(column: $table.tipo, builder: (column) => column);
+
+  GeneratedColumn<String> get extId =>
+      $composableBuilder(column: $table.extId, builder: (column) => column);
+
+  GeneratedColumn<String> get nome =>
+      $composableBuilder(column: $table.nome, builder: (column) => column);
+
+  GeneratedColumn<int> get ano =>
+      $composableBuilder(column: $table.ano, builder: (column) => column);
+}
+
+class $$ReferenciasItensTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ReferenciasItensTable,
+          ReferenciaRow,
+          $$ReferenciasItensTableFilterComposer,
+          $$ReferenciasItensTableOrderingComposer,
+          $$ReferenciasItensTableAnnotationComposer,
+          $$ReferenciasItensTableCreateCompanionBuilder,
+          $$ReferenciasItensTableUpdateCompanionBuilder,
+          (
+            ReferenciaRow,
+            BaseReferences<
+              _$AppDatabase,
+              $ReferenciasItensTable,
+              ReferenciaRow
+            >,
+          ),
+          ReferenciaRow,
+          PrefetchHooks Function()
+        > {
+  $$ReferenciasItensTableTableManager(
+    _$AppDatabase db,
+    $ReferenciasItensTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ReferenciasItensTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ReferenciasItensTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ReferenciasItensTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> listaId = const Value.absent(),
+                Value<String> tipo = const Value.absent(),
+                Value<String> extId = const Value.absent(),
+                Value<String> nome = const Value.absent(),
+                Value<int?> ano = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ReferenciasItensCompanion(
+                listaId: listaId,
+                tipo: tipo,
+                extId: extId,
+                nome: nome,
+                ano: ano,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String listaId,
+                required String tipo,
+                required String extId,
+                required String nome,
+                Value<int?> ano = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ReferenciasItensCompanion.insert(
+                listaId: listaId,
+                tipo: tipo,
+                extId: extId,
+                nome: nome,
+                ano: ano,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ReferenciasItensTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ReferenciasItensTable,
+      ReferenciaRow,
+      $$ReferenciasItensTableFilterComposer,
+      $$ReferenciasItensTableOrderingComposer,
+      $$ReferenciasItensTableAnnotationComposer,
+      $$ReferenciasItensTableCreateCompanionBuilder,
+      $$ReferenciasItensTableUpdateCompanionBuilder,
+      (
+        ReferenciaRow,
+        BaseReferences<_$AppDatabase, $ReferenciasItensTable, ReferenciaRow>,
+      ),
+      ReferenciaRow,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -8954,4 +9517,6 @@ class $AppDatabaseManager {
       $$SyncInfoTableTableManager(_db, _db.syncInfo);
   $$MarcacoesTableTableManager get marcacoes =>
       $$MarcacoesTableTableManager(_db, _db.marcacoes);
+  $$ReferenciasItensTableTableManager get referenciasItens =>
+      $$ReferenciasItensTableTableManager(_db, _db.referenciasItens);
 }
